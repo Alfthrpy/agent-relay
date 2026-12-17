@@ -1,17 +1,25 @@
 {
   "name": "agent-relay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
+  "description": "Kirim konteks antar agent coding (Claude Code, OpenCode, Antigravity) lewat satu relay MCP",
   "type": "module",
+  "bin": {
+    "agent-relay": "bin/agent-relay.mjs"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "migrate": "wrangler d1 migrations apply agent-relay --remote",
     "migrate:local": "wrangler d1 migrations apply agent-relay --local",
-    "token": "node scripts/new-token.mjs",
     "test": "node scripts/smoke-test.mjs",
-    "bench": "node scripts/bench.mjs",
-    "invite": "node scripts/new-invite.mjs"
+    "bench": "node scripts/bench.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
