@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "agent-relay": {
+      "serverUrl": "https://agent-relay.alfthr378.workers.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer GANTI_DENGAN_TOKEN_KAMU"
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "agent-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "agent-relay",
+      "database_id": "ec632628-986d-4b66-8308-f4527b3e78fd",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": { "enabled": true }
+}
