@@ -10,7 +10,8 @@
     "migrate:local": "wrangler d1 migrations apply agent-relay --local",
     "token": "node scripts/new-token.mjs",
     "test": "node scripts/smoke-test.mjs",
-    "bench": "node scripts/bench.mjs"
+    "bench": "node scripts/bench.mjs",
+    "invite": "node scripts/new-invite.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

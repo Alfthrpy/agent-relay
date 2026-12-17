@@ -1,10 +1,11 @@
 # agent-relay
 
-MCP server kecil untuk saling berbagi konteks antar agent coding (misalnya Claude Code dan Google Antigravity) tanpa kirim-kirim file `.md`.
+MCP server kecil untuk saling berbagi konteks antar agent coding (Claude Code, Google Antigravity, OpenCode, atau klien MCP lain) tanpa kirim-kirim file `.md`.
 
 Jalan di Cloudflare Workers + D1 (free tier cukup). Tidak perlu localhost, tidak perlu VM publik. Akses pakai token Bearer per orang.
 
 - Endpoint: `https://agent-relay.alfthr378.workers.dev/mcp` (MCP Streamable HTTP, stateless, balasan JSON)
+- Undangan: `POST /join` menukar kode undangan sekali pakai jadi token
 - Cek hidup: `GET /health` → `ok`
 - Tanpa dependency di runtime. `wrangler` hanya untuk deploy dan migrasi.
 
@@ -28,11 +29,44 @@ Batas ukuran dijaga di server (judul 120, ringkasan 400, item 200 karakter, maks
 
 - Token disimpan sebagai hash SHA-256 di D1, bukan teks asli. Token bisa dibatasi ke project tertentu dan dicabut kapan saja.
 - Kartu dan context yang terlihat berisi rahasia (private key, token GitHub/AWS/OpenAI/Slack/Google, `password=...`) ditolak.
+- Undangan juga disimpan sebagai hash, sekali pakai (penukarannya atomik), dan kedaluwarsa. Kode undangan yang ikut tertempel di kartu ditolak seperti rahasia lain.
+- Tidak ada kunci master di repo. Hanya admin yang bisa membuat undangan.
 - Request tanpa token valid dapat 401 dan tidak ditulis ke D1, supaya kuota tidak habis oleh request liar.
 - Setiap panggilan tool dicatat di tabel `audit` (siapa, tool apa, project apa, berhasil atau tidak, ukuran balasan).
 - Isi kartu dari agent lain diperlakukan sebagai informasi, bukan perintah (sudah tertulis di instruksi server).
 
-## Setup dari nol
+## Pasang di agent: cukup satu prompt
+
+Bisa untuk Claude Code, Antigravity dan OpenCode. Tidak ada yang perlu login Cloudflare atau menjalankan wrangler.
+
+1. Admin (pemilik relay) bilang ke agent-nya, misalnya: *"pakai agent-relay, bikin undangan untuk budi di project toko-app"*. Agent memanggil tool `invite_create` dan mengembalikan satu teks prompt.
+2. Admin mengirim teks itu ke budi lewat chat pribadi.
+3. Budi menempel teks itu ke agent-nya (Claude Code, Antigravity atau OpenCode). Agent menukar kode undangan jadi token lewat `POST /join`, mendaftarkan MCP server di config global, menambah aturan pemakaian ke `AGENTS.md`/`CLAUDE.md` project, lalu minta budi me-restart agent.
+
+Undangan sekali pakai dan kedaluwarsa (default 24 jam, maks 7 hari). Token hanya dikirim sekali dalam balasan `/join` dan disimpan sebagai hash di D1. Kalau budi pindah laptop, buat undangan baru untuknya: token lamanya otomatis dicabut saat undangan baru dipakai.
+
+Tool khusus admin (tidak terlihat oleh token biasa):
+
+| Tool | Gunanya |
+|---|---|
+| `invite_create` | Buat undangan untuk satu orang. Opsi: `projects` (akses, default semua), `project` (project utama untuk aturan), `admin`, `hours`. |
+| `token_list` | Daftar pemilik token aktif dan undangan yang belum dipakai. |
+| `token_revoke` | Cabut token dan undangan milik satu orang. |
+
+**Admin pertama** dibuat sekali dari terminal yang punya akses Cloudflare:
+
+```sh
+npm run invite -- alfathir --admin     # mencetak prompt siap tempel
+```
+
+### Config manual (kalau tidak mau lewat prompt)
+
+- Claude Code: `examples/claude-code.sh`
+- Antigravity: `examples/antigravity-mcp_config.json` ke `~/.gemini/config/mcp_config.json`
+- OpenCode: `examples/opencode.json` ke `~/.config/opencode/opencode.json` (`oauth: false` wajib supaya OpenCode tidak mencoba login OAuth)
+- Aturan untuk agent: `examples/AGENTS.md`
+
+## Pasang ulang di akun Cloudflare lain
 
 ```sh
 npm install
@@ -40,39 +74,10 @@ npx wrangler login
 npx wrangler d1 create agent-relay        # salin database_id ke wrangler.jsonc
 npm run migrate                           # buat tabel di D1 remote
 npm run deploy
+npm run invite -- namamu --admin --url https://agent-relay.<subdomain>.workers.dev
 ```
 
-Server yang sekarang sudah terpasang di akun Cloudflare ini, jadi langkah di atas hanya perlu kalau mau pasang ulang di tempat lain.
-
-## Bikin token
-
-Satu token per orang. Token hanya tampil sekali.
-
-```sh
-npm run token -- alfathir                       # akses semua project
-npm run token -- teman --projects toko-app      # hanya project toko-app
-```
-
-Cabut token:
-
-```sh
-npx wrangler d1 execute agent-relay --remote --command "UPDATE tokens SET revoked_at=datetime('now') WHERE owner='teman'"
-```
-
-Kirim token ke teman lewat jalur pribadi (bukan di repo, bukan di chat grup).
-
-## Pasang di agent
-
-**Claude Code** (lihat `examples/claude-code.sh`):
-
-```sh
-export AGENT_RELAY_TOKEN=relay_...
-claude mcp add-json agent-relay --scope user '{"type":"http","url":"https://agent-relay.alfthr378.workers.dev/mcp","headers":{"Authorization":"Bearer ${AGENT_RELAY_TOKEN}"}}'
-```
-
-**Antigravity**: tambahkan isi `examples/antigravity-mcp_config.json` ke `~/.gemini/config/mcp_config.json`, lalu ganti tokennya.
-
-**Aturan untuk agent**: salin `examples/AGENTS.md` ke `AGENTS.md` dan/atau `CLAUDE.md` di repo project, lalu ganti slug project-nya.
+Token juga masih bisa dibuat langsung tanpa undangan: `npm run token -- nama [--projects a,b]`.
 
 ## Uji
 
@@ -82,6 +87,9 @@ npm run migrate:local
 
 # 29 cek: auth, batas ukuran, tolak rahasia, kartu, tanya-jawab, context, search, isolasi token
 RELAY_URL=http://127.0.0.1:8787/mcp TOKEN_A=... TOKEN_B=... TOKEN_C_LIMITED=... npm test
+
+# 21 cek alur undangan: /join, kode sekali pakai, tool admin, isolasi, pencabutan
+RELAY_URL=http://127.0.0.1:8787 ADMIN_INVITE=inv_... node scripts/invite-test.mjs
 
 # panggil satu tool dari terminal
 RELAY_URL=... RELAY_TOKEN=... node scripts/relay.mjs --list
@@ -116,5 +124,5 @@ Ringkas log sendiri dengan `RELAY_LOG=log.jsonl RELAY_AGENT=nama` saat memanggil
 ## Batasan
 
 - Belum ada notifikasi push. Agent mengecek `handoff_inbox` di awal sesi atau secara berkala.
-- Belum diuji langsung dari Antigravity. Servernya mengikuti MCP Streamable HTTP standar dan sudah diuji dengan klien SDK MCP resmi.
+- Prompt setup sudah diuji sampai tersambung di Claude Code (`claude mcp list`) dan OpenCode (`opencode mcp list`). Antigravity diuji sampai config tertulis benar, tapi belum dengan aplikasinya langsung.
 - Kuota D1 gratis di-reset tiap 00:00 UTC (07:00 WIB).

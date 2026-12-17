@@ -1,6 +1,8 @@
 // agent-relay: MCP server (Streamable HTTP, stateless, JSON response) di Cloudflare Workers + D1.
 // Tanpa dependency. Satu endpoint: POST /mcp, dengan header Authorization: Bearer <token>.
 
+import { agentRules, setupPrompt } from "./setup-text.js";
+
 const SERVER_NAME = "agent-relay";
 const SERVER_VERSION = "0.1.0";
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -45,6 +47,7 @@ const SECRET_PATTERNS = [
   /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/,
   /\bAIza[0-9A-Za-z_-]{35}\b/,
   /\brelay_[a-z0-9]+_[A-Za-z0-9_-]{20,}\b/,
+  /\binv_[A-Za-z0-9_-]{20,}\b/,
   /\b(password|passwd|pwd|secret|api[_-]?key|client[_-]?secret)\s*[:=]\s*["']?[A-Za-z0-9\/+_.\-]{10,}/i,
 ];
 
@@ -461,6 +464,142 @@ const handlers = {
   },
 };
 
+// ---------- undangan dan admin ----------
+
+const INVITE_RE = /^inv_[A-Za-z0-9_-]{20,64}$/;
+
+function randomB64url(bytes) {
+  const a = crypto.getRandomValues(new Uint8Array(bytes));
+  return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+const nowIso = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+
+async function handleJoin(request, env, origin) {
+  if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
+  let code;
+  try {
+    const raw = await request.text();
+    if (raw.length > 2048) throw new Error();
+    code = JSON.parse(raw).code;
+  } catch {
+    return json({ error: 'Body harus JSON {"code":"inv_..."}' }, 400);
+  }
+  if (typeof code !== "string" || !INVITE_RE.test(code)) return json({ error: "Format kode undangan tidak valid." }, 400);
+  const hash = await sha256Hex(code);
+  const now = nowIso();
+  // UPDATE ... RETURNING membuat penukaran atomik: satu kode hanya bisa dipakai sekali.
+  const inv = await env.DB.prepare(
+    "UPDATE invites SET used_at=? WHERE code_hash=? AND used_at IS NULL AND expires_at > ? RETURNING name, projects, project, admin"
+  )
+    .bind(now, hash, now)
+    .first();
+  if (!inv) return json({ error: "Kode undangan tidak dikenal, sudah dipakai, atau kedaluwarsa. Minta undangan baru." }, 403);
+
+  const short = inv.name.replace(/[^a-z0-9]/g, "").slice(0, 8) || "user";
+  const token = `relay_${short}_${randomB64url(32)}`;
+  await env.DB.batch([
+    // Satu orang satu token aktif: token lama dengan nama yang sama dicabut.
+    env.DB.prepare("UPDATE tokens SET revoked_at=? WHERE owner=? AND revoked_at IS NULL").bind(now, inv.name),
+    env.DB.prepare("INSERT INTO tokens (token_hash, owner, projects, admin) VALUES (?,?,?,?)").bind(await sha256Hex(token), inv.name, inv.projects, inv.admin),
+  ]);
+
+  const url = `${origin}/mcp`;
+  const claudeJson = { type: "http", url, headers: { Authorization: `Bearer ${token}` } };
+  return json({
+    name: inv.name,
+    projects: inv.projects,
+    admin: inv.admin === 1,
+    url,
+    token,
+    claude_code_json: claudeJson,
+    claude_code: `claude mcp add-json agent-relay --scope user '${JSON.stringify(claudeJson)}'`,
+    antigravity_cli: `agy mcp add --type http -H "Authorization: Bearer ${token}" agent-relay ${url}`,
+    antigravity_config: { "agent-relay": { serverUrl: url, headers: { Authorization: `Bearer ${token}` } } },
+    opencode_config: { "agent-relay": { type: "remote", url, enabled: true, oauth: false, headers: { Authorization: `Bearer ${token}` } } },
+    rules: agentRules(inv.project),
+    note: "Token ini hanya ditampilkan sekali. Simpan di config agent saja, jangan di repo.",
+  });
+}
+
+const ADMIN_TOOLS = [
+  {
+    name: "invite_create",
+    description:
+      "Khusus admin. Buat undangan sekali pakai untuk satu orang. Balasannya berisi prompt siap tempel: kirim ke orang itu lewat jalur pribadi, dia tempel ke agent-nya, dan agent-nya memasang semuanya sendiri.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "nama pemilik, huruf kecil, mis. budi" },
+        projects: { type: "string", description: "akses: '*' (default) atau daftar slug dipisah koma" },
+        project: { type: "string", description: "project utama, untuk aturan AGENTS.md/CLAUDE.md" },
+        admin: { type: "boolean", description: "boleh membuat undangan juga (default false)" },
+        hours: { type: "integer", minimum: 1, maximum: 168, description: "masa berlaku, default 24 jam" },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "token_list",
+    description: "Khusus admin. Daftar pemilik token dan undangan yang belum dipakai.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "token_revoke",
+    description: "Khusus admin. Cabut semua token aktif dan undangan yang belum dipakai milik satu orang.",
+    inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+  },
+];
+
+const adminHandlers = {
+  async invite_create(env, auth, args) {
+    const name = str(args, "name", { required: true, max: LIMITS.owner, pattern: SLUG });
+    const projects = str(args, "projects", { max: 300, pattern: /^(\*|[a-z0-9][a-z0-9._-]*(,[a-z0-9][a-z0-9._-]*)*)$/ }) || "*";
+    const project = str(args, "project", { max: LIMITS.project, pattern: SLUG });
+    const hours = intArg(args, "hours", { min: 1, max: 168, def: 24 });
+    const admin = args.admin === true ? 1 : 0;
+    const code = `inv_${randomB64url(24)}`;
+    const expires = new Date(Date.now() + hours * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const existing = await env.DB.prepare("SELECT count(*) AS n FROM tokens WHERE owner=? AND revoked_at IS NULL").bind(name).first();
+    await env.DB.prepare("INSERT INTO invites (code_hash, name, projects, project, admin, created_by, expires_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(await sha256Hex(code), name, projects, project, admin, auth.owner, expires)
+      .run();
+    const warn = existing.n ? `\nCatatan: ${name} sudah punya token aktif. Token lama otomatis dicabut saat undangan ini dipakai.` : "";
+    return (
+      `Undangan untuk ${name} (akses: ${projects}${admin ? ", admin" : ""}), berlaku ${hours} jam, sekali pakai.${warn}\n` +
+      `Kirim teks di antara garis ke ${name} lewat chat pribadi, lalu dia tempel ke agent-nya:\n` +
+      `----------\n${setupPrompt(auth.origin, code, project, hours)}\n----------`
+    );
+  },
+
+  async token_list(env) {
+    const { results: toks } = await env.DB.prepare(
+      "SELECT owner, projects, admin, created_at FROM tokens WHERE revoked_at IS NULL ORDER BY owner"
+    ).all();
+    const { results: invs } = await env.DB.prepare(
+      "SELECT name, projects, expires_at FROM invites WHERE used_at IS NULL AND expires_at > ? ORDER BY created_at"
+    )
+      .bind(nowIso())
+      .all();
+    const out = ["Token aktif:"];
+    out.push(...(toks.length ? toks.map((t) => `- ${t.owner} (${t.projects}${t.admin ? ", admin" : ""}), dibuat ${ago(t.created_at)}`) : ["- (tidak ada)"]));
+    out.push("Undangan belum dipakai:");
+    out.push(...(invs.length ? invs.map((i) => `- ${i.name} (${i.projects}), habis ${i.expires_at}`) : ["- (tidak ada)"]));
+    return out.join("\n");
+  },
+
+  async token_revoke(env, auth, args) {
+    const name = str(args, "name", { required: true, max: LIMITS.owner, pattern: SLUG });
+    if (name === auth.owner) throw new ToolError("Tidak bisa mencabut token sendiri lewat tool. Pakai wrangler kalau memang perlu.");
+    const now = nowIso();
+    const res = await env.DB.batch([
+      env.DB.prepare("UPDATE tokens SET revoked_at=? WHERE owner=? AND revoked_at IS NULL").bind(now, name),
+      env.DB.prepare("DELETE FROM invites WHERE name=? AND used_at IS NULL").bind(name),
+    ]);
+    return `ok: ${res[0].meta.changes} token dan ${res[1].meta.changes} undangan milik ${name} dicabut.`;
+  },
+};
+
 // ---------- JSON-RPC / MCP ----------
 
 const rpcResult = (id, result) => ({ jsonrpc: "2.0", id, result });
@@ -499,11 +638,11 @@ async function handleRpc(env, auth, msg) {
     case "ping":
       return rpcResult(id, {});
     case "tools/list":
-      return rpcResult(id, { tools: TOOLS });
+      return rpcResult(id, { tools: auth.admin ? [...TOOLS, ...ADMIN_TOOLS] : TOOLS });
     case "tools/call": {
       const name = params.name;
       const args = params.arguments && typeof params.arguments === "object" ? params.arguments : {};
-      const fn = handlers[name];
+      const fn = handlers[name] || (auth.admin ? adminHandlers[name] : undefined);
       if (!fn) return rpcError(id, -32602, `Tool tidak dikenal: ${name}`);
       let text;
       let isError = false;
@@ -536,7 +675,7 @@ async function authenticate(request, env) {
   const m = h.match(/^Bearer\s+(\S+)$/i);
   if (!m || !m[1].startsWith("relay_") || m[1].length > 200) return null;
   const hash = await sha256Hex(m[1]);
-  const row = await env.DB.prepare("SELECT owner, projects FROM tokens WHERE token_hash = ? AND revoked_at IS NULL").bind(hash).first();
+  const row = await env.DB.prepare("SELECT owner, projects, admin FROM tokens WHERE token_hash = ? AND revoked_at IS NULL").bind(hash).first();
   return row || null;
 }
 
@@ -545,6 +684,7 @@ const worker = {
     const url = new URL(request.url);
 
     if (url.pathname === "/health") return new Response("ok");
+    if (url.pathname === "/join") return handleJoin(request, env, url.origin);
     if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
 
     const auth = await authenticate(request, env);
@@ -552,6 +692,7 @@ const worker = {
       // Sengaja tidak dicatat ke D1, supaya request liar tidak menghabiskan kuota tulis.
       return json(rpcError(null, -32001, "Unauthorized"), 401, { "www-authenticate": 'Bearer realm="agent-relay"' });
     }
+    auth.origin = url.origin;
 
     if (request.method !== "POST") {
       // Server ini stateless dan tidak membuka stream SSE.
