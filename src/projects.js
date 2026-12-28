@@ -4,7 +4,7 @@
 import { signal } from "./signal.js";
 import { HttpError, LIMITS, NAME_RE, SLUG, ToolError, ago, nowIso, parseJson, placeholders } from "./lib.js";
 import { assertNoSecrets, clean, envelope, oneLine, scan } from "./safety.js";
-import { ALL_READ, ANSWER, CLOSED, OPEN_QUESTION, QUARANTINED, READ_COUNT, seenBy } from "./visibility.js";
+import { ANSWER, CLOSED, OPENED_BY_ME, OPEN_QUESTION, QUARANTINED } from "./visibility.js";
 
 const PAGE = 30;
 const EXPORT_MAX = 2_000_000; // karakter
@@ -219,7 +219,8 @@ export async function closeQuestion(env, me, cardId) {
 
 // ---------- ringkasan ----------
 
-const FILED = "(h.detail IS NOT NULL OR h.files IS NOT NULL)";
+// Konteks dan dokumen: semua kiriman selain pertanyaan, jawaban singkat, dan keputusan tanpa penjelasan.
+const FILED = "(h.kind <> 'question' AND (h.detail IS NOT NULL OR h.files IS NOT NULL OR (h.kind = 'handoff' AND h.decisions IS NULL)))";
 // Satu baris per keputusan. rep = kartu penggantinya, null berarti masih berlaku.
 const DECISIONS = `handoffs h JOIN json_each(h.decisions) d LEFT JOIN decision_replacements dr ON dr.card_id = h.id AND dr.idx = d.key LEFT JOIN handoffs rep ON rep.id = dr.by_card
   WHERE h.project_id = ?2 AND h.decisions IS NOT NULL AND NOT ${QUARANTINED}`;
@@ -228,13 +229,14 @@ const DECISIONS = `handoffs h JOIN json_each(h.decisions) d LEFT JOIN decision_r
 // Pemanggil WAJIB membuang hasilnya kalau project ini tidak ada di myProjects.
 export async function overviewRows(env, me, id) {
   const sql = (s) => env.DB.prepare(s).bind(me, id);
-  const [questions, decisions, dn, documents, fn] = await env.DB.batch([
+  const [questions, decisions, dn, documents, fn, last] = await env.DB.batch([
     // Yang paling lama menunggu dulu.
     sql(`SELECT h.id, h.title, h.from_owner, h.created_at FROM handoffs h WHERE h.project_id = ?2 AND ${OPEN_QUESTION} ORDER BY h.id LIMIT 50`),
     sql(`SELECT h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.created_at, h.title AS card_title FROM ${DECISIONS} AND dr.by_card IS NULL ORDER BY h.id DESC, d.key LIMIT 10`),
     sql(`SELECT count(*) AS n FROM ${DECISIONS} AND dr.by_card IS NULL`),
-    sql(`SELECT h.id, h.title, h.from_owner, h.created_at, h.files, 0 AS quarantined FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED} ORDER BY h.id DESC LIMIT 5`),
+    sql(`SELECT h.id, h.title, h.from_owner, h.created_at, h.files, 0 AS quarantined, ${OPENED_BY_ME} AS opened FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED} ORDER BY h.id DESC LIMIT 6`),
     sql(`SELECT count(*) AS n FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED}`),
+    sql("SELECT max(id) AS id FROM handoffs h WHERE h.project_id = ?2 AND h.from_owner <> ?1"),
   ]);
   return {
     questions: questions.results,
@@ -242,6 +244,7 @@ export async function overviewRows(env, me, id) {
     decision_count: dn.results[0].n,
     documents: documents.results,
     document_count: fn.results[0].n,
+    last_id: last.results[0].id || 0,
   };
 }
 
@@ -302,23 +305,6 @@ export async function decisionLinks(env, me, cardId) {
 }
 
 // ---------- percakapan dan arsip ----------
-
-export async function listProjectThread(env, me, id, limit = 50) {
-  return threadRows(env, me, (await getProject(env, me, id)).id, limit);
-}
-
-// Tanpa pemeriksaan anggota; aturannya sama dengan overviewRows.
-export async function threadRows(env, me, id, limit = 50) {
-  const { results } = await env.DB.prepare(
-    `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.project_id, h.title, h.summary, h.created_at, h.flags, h.files, ${QUARANTINED} AS quarantined,
-            ${READ_COUNT} AS read_count,
-            CASE WHEN h.from_owner = ?1 THEN ${ALL_READ} ELSE (EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = ?1) OR ${seenBy("?1")}) END AS is_read
-     FROM handoffs h WHERE h.project_id = ?2 ORDER BY h.id DESC LIMIT ?3`
-  )
-    .bind(me, id, limit)
-    .all();
-  return results;
-}
 
 // Kursor riwayat: detik * 4 juta + jenis + id, supaya kejadian dan kiriman punya satu urutan angka yang tetap.
 const cursor = (ts, id, kind) => `(CAST(strftime('%s', ${ts}) AS INTEGER) * 4000000 + ${kind} * 2000000 + ${id} % 2000000)`;

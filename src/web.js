@@ -4,7 +4,7 @@ import { waitUntil } from "cloudflare:workers";
 import { AuthorizationError, CimdFetchError } from "@cloudflare/workers-oauth-provider";
 import { HttpError, LIMITS, NAME_RE, SETUP_CMD, SLUG, ToolError, ago, clientIp, limited, nowIso, parseJson, readLimited } from "./lib.js";
 import * as acc from "./accounts.js";
-import { cardForAi, listCards, listSent, listThread, loadCard, loadParent, markRead, markSeen, releaseCard, runTool, seenMap } from "./tools.js";
+import { cardForAi, listCards, listThread, loadCard, loadParent, markRead, markSeen, openAsks, releaseCard, runTool, seenMap } from "./tools.js";
 import { clean, oneLine } from "./safety.js";
 import { CSS, JS } from "./assets.js";
 import { signal } from "./signal.js";
@@ -48,6 +48,11 @@ export const I = {
   back: icon("M15 5l-7 7 7 7"),
   reply: icon("M10 6l-6 6 6 6M4 12h9c4 0 7 2 7 6"),
   sent: icon("M5 12.500l4.500 4.500L19 7.500"),
+  menu: icon("M4 7h16M4 12h16M4 17h16"),
+  home: icon("M4 11l8-7 8 7v9H4zM10 20v-6h4v6"),
+  ask: icon("M12 21a9 9 0 100-18 9 9 0 000 18zM9.500 9.500a2.500 2.500 0 114 2c-1 .700-1.500 1.200-1.500 2.300M12 17v.100"),
+  decide: icon("M12 21a9 9 0 100-18 9 9 0 000 18zM8 12.500l2.800 2.800L16 9.500"),
+  note: icon("M5 6h14M5 10h14M5 14h14M5 18h8"),
   read: icon("M1.500 12.500l4.500 4.500L15.500 7.500M11.500 16l1 1L22 7.500"),
   check: icon("M5 12.500l4.500 4.500L19 7.500"),
   shield: icon("M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM12 8v5M12 16v.500"),
@@ -70,6 +75,7 @@ const gate = (title, content, error) => doc(title, "gate", `<main><a class="bran
 
 export const face = (name) => `<span class="av" aria-hidden="true">${name === "*" ? I.people : esc(name.slice(0, 1).toUpperCase())}</span>`;
 const threadUrl = (name) => `/app?t=${encodeURIComponent(name)}`;
+const writeUrl = (name) => `${threadUrl(name)}&v=kirim`;
 export const groupUrl = (id) => `/app?p=${id}`;
 export const sendUrl = (id) => `/app?p=${id}&v=kiriman`;
 // Browser mengubahnya jadi jam setempat; tanpa skrip tetap terbaca sebagai "5 menit lalu".
@@ -77,29 +83,34 @@ export const stamp = (at) => `<time datetime="${esc(at)}">${ago(at)}</time>`;
 const tick = (read) => `<span class="tick${read ? " seen" : ""}" role="img" aria-label="${read ? "Dibaca" : "Terkirim"}" title="${read ? "Dibaca" : "Terkirim"}">${read ? I.read : I.sent}</span>`;
 export const HELD = "Ditahan, perlu kamu tinjau";
 
+// Hanya ada empat hal yang dipindahkan lewat relay, ditambah jawabannya. Nama dan gambarnya sama di semua halaman.
+export const TYPE = { note: ["Konteks", I.note], doc: ["Dokumen", I.file], decision: ["Keputusan", I.decide], question: ["Pertanyaan", I.ask], answer: ["Jawaban", I.reply] };
+export const typeOf = (c) => (c.kind === "question" || c.kind === "answer" ? c.kind : docName(c) ? "doc" : c.decisions && !c.dlen && !c.detail ? "decision" : "note");
+// Satu baris daftar: gambar jenisnya, judul, keterangan kecil, dan paling banyak satu tindakan di kanan.
+export const line = (type, title, small, right = "", { fresh, cls = "" } = {}) =>
+  `<li${cls && ` class="${cls}"`}><span class="ic" title="${TYPE[type][0]}">${TYPE[type][1]}</span><span class="body"><span class="t">${title}${fresh ? '<i class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></i>' : ""}</span><small>${small}</small></span>${right}</li>`;
+export const cardLink = (id, title, held) => `<a href="/app/card?id=${Number(id)}">${held ? HELD : esc(oneLine(title))}</a>`;
+export const answerBtn = (id) => `<a class="btn quiet" href="/app/send?reply=${Number(id)}">Jawab</a>`;
+export const sect = (label, body, n = 0, more = "") => `<section><div class="sh"><h2>${label}${n ? `<span>${n}</span>` : ""}</h2>${more}</div>${body}</section>`;
+export const blank = (text) => `<p class="blank">${text}</p>`;
+// Contoh kalimat untuk AI. Inilah cara utama memakai relay; halaman web hanya untuk memantau.
+export const say = (lines, foot = "") => `<aside class="tell"><h2>Bilang ke AI-mu</h2><ul>${lines.map(([label, text], i) => `<li><small>${label}</small><div><span id="say${i}">${esc(text)}</span><button type="button" class="link" data-copy="say${i}" aria-label="Salin kalimat ini">${I.copy}</button></div></li>`).join("")}</ul>${foot}<p class="dim">AI-mu belum terhubung? <a href="/app/settings">Hubungkan dulu</a>, cukup sekali.</p></aside>`;
+
 // Isi daftar kiri: project di atas, lalu satu baris per teman, yang paling baru dulu. "*" adalah kiriman untuk semua teman.
 export async function chats(env, me, { opened = 0 } = {}) {
-  const [links, groups, got, sent, fresh, seen] = await Promise.all([
+  const [links, groups, got, fresh, seen] = await Promise.all([
     acc.describeLinks(env, me),
     proj.myProjects(env, me),
     listCards(env, me, { includeRead: true, limit: 100 }),
-    listSent(env, me, 100),
     listCards(env, me, { limit: 99 }),
     seenMap(env, me),
   ]);
   // opened: kartu yang sedang dibuka lewat permintaan ini, jadi tidak lagi dihitung.
   const unread = fresh.filter((c) => (c.id !== opened || c.quarantined) && c.id > (seen.get(c.project_id ? `p:${c.project_id}` : c.from_owner) || 0));
   const peers = links.connected.map((p) => p.name);
-  const people = new Map(peers.map((name) => [name, { name, unread: 0, last: null }]));
-  if (peers.length > 1) people.set("*", { name: "*", unread: 0, last: null });
+  const people = new Map([...peers].sort().map((name) => [name, { name, unread: 0 }]));
+  if (peers.length > 1) people.set("*", { name: "*", unread: 0 });
   const projects = groups.filter((g) => !g.archived_at).map((group) => ({ group, unread: 0 }));
-  // Kiriman project hanya dihitung di project-nya, tidak pernah di baris orangnya atau "semua teman".
-  const put = (name, c, text) => {
-    const row = c.project_id ? null : people.get(name);
-    if (row && (!row.last || c.id > row.last.id)) row.last = { id: c.id, at: c.created_at, text };
-  };
-  for (const c of got) put(c.from_owner, c, c.quarantined ? HELD : oneLine(c.title));
-  for (const c of sent) put(c.to_owner || "*", c, `Kamu: ${oneLine(c.title)}`);
   let total = 0;
   for (const c of unread) {
     const row = c.project_id ? projects.find((x) => x.group.id === c.project_id) : people.get(c.from_owner);
@@ -107,15 +118,15 @@ export async function chats(env, me, { opened = 0 } = {}) {
     row.unread++;
     total++;
   }
-  return { links, peers, groups, projects, unread: total, rows: [...people.values()].sort((a, b) => (b.last?.id || 0) - (a.last?.id || 0)) };
+  return { links, peers, groups, projects, got, held: fresh.filter((c) => c.quarantined), unread: total, rows: [...people.values()] };
 }
 
 // current: nama teman, "p:<id>" untuk project, atau "/halaman". Titik dua tidak pernah ada di nama orang.
 export function app(me, title, { data, current = "", main, focus = "main", status = 200 }) {
   const count = (n) => (n ? `<b aria-label="${n} belum dibaca">${n}</b>` : "");
   const link = (key, href, n, inner) => `<li><a class="chat${n ? " new" : ""}" href="${href}"${key === current ? ' aria-current="page"' : ""}>${inner}</a></li>`;
-  const project = ({ group: g, unread }) => link(`p:${g.id}`, groupUrl(g.id), unread, `<span class="body"><span class="top"><strong>${esc(g.title)}</strong></span>${g.question_count ? `<span class="last"><span>${g.question_count} belum dijawab</span></span>` : ""}</span>${count(unread)}`);
-  const row = (c) => link(c.name, threadUrl(c.name), c.unread, `${face(c.name)}<span class="body"><span class="top"><strong>${c.name === "*" ? "Semua teman" : cap(c.name)}</strong>${c.last ? stamp(c.last.at) : ""}</span><span class="last"><span>${c.last ? esc(c.last.text) : "Belum ada kiriman"}</span>${count(c.unread)}</span></span>`);
+  const project = ({ group: g, unread }) => link(`p:${g.id}`, groupUrl(g.id), unread, `<span class="body"><strong>${esc(g.title)}</strong>${g.question_count ? `<small>${g.question_count} belum dijawab</small>` : ""}</span>${count(unread)}`);
+  const row = (c) => link(c.name, threadUrl(c.name), c.unread, `${face(c.name)}<span class="body"><strong>${c.name === "*" ? "Semua teman" : cap(c.name)}</strong></span>${count(c.unread)}`);
   const ask = (p) => `<li class="ask"><p><strong>${cap(p.name)}</strong> ingin terhubung. Cocokkan kode <strong>${esc(p.code)}</strong> lewat chat.</p>${personForm("accept", p.name, "Terima", "")}${personForm("reject", p.name, "Tolak")}</li>`;
   const at = (id) => (current === id ? ' aria-current="page"' : "");
   return html(
@@ -123,8 +134,8 @@ export function app(me, title, { data, current = "", main, focus = "main", statu
       `${data.unread ? `(${data.unread}) ` : ""}${title}`,
       `app on-${focus}`,
       `<aside class="side"><header><a class="brand" href="/app">${LOGO}Relay</a></header>
-<ul id="people">${data.links.incoming.map(ask).join("")}<li class="sect"><h2>Project</h2><a href="/app/project/new"${at("/project")}>Buat baru</a></li>${data.projects.map(project).join("")}${data.projects.length ? "" : '<li class="none">Satu tempat untuk pertanyaan, keputusan, dan dokumen satu project.</li>'}${data.groups.some((g) => g.archived_at) ? `<li class="none"><a href="/app/project/archived"${at("/archived")}>Arsip project</a></li>` : ""}
-<li class="sect"><h2>Langsung</h2></li>${data.rows.map(row).join("")}${data.rows.length ? "" : '<li class="none">Temanmu akan muncul di sini.</li>'}</ul><footer><a href="/app/people"${at("/people")}>${I.plus}Tambah teman</a><a href="/app/settings"${at("/settings")}>${I.settings}Pengaturan</a></footer></aside><main>${main}</main>`
+<ul id="people"><li><a class="chat" href="/app"${at("home")}>${I.home}<span class="body"><strong>Beranda</strong></span></a></li>${data.links.incoming.map(ask).join("")}<li class="sect"><h2>Project</h2><a href="/app/project/new"${at("/project")}>Buat baru</a></li>${data.projects.map(project).join("")}${data.projects.length ? "" : '<li class="none">Kumpulkan konteks, dokumen, keputusan, dan pertanyaan satu pekerjaan di satu tempat.</li>'}${data.groups.some((g) => g.archived_at) ? `<li class="none"><a href="/app/project/archived"${at("/archived")}>Arsip project</a></li>` : ""}
+<li class="sect"><h2>Teman</h2></li>${data.rows.map(row).join("")}${data.rows.length ? "" : '<li class="none">Temanmu akan muncul di sini.</li>'}</ul><footer><a href="/app/people"${at("/people")}>${I.plus}Tambah teman</a><a href="/app/settings"${at("/settings")}>${I.settings}Pengaturan</a></footer></aside><main>${main}</main>`
     ),
     { status }
   );
@@ -133,7 +144,7 @@ export function app(me, title, { data, current = "", main, focus = "main", statu
 const personForm = (action, name, label, cls = "quiet") =>
   `<form method="post" action="/app/people"><input type="hidden" name="name" value="${esc(name)}"><button name="do" value="${action}" class="${cls}">${label}</button></form>`;
 // Tanpa back, tombol kembali hanya ada di HP dan menuju daftar.
-export const bar = (title, right = "", back = "", cls = "") => `<header class="bar${cls && ` ${cls}`}"><a class="back${back ? " show" : ""}" href="${back || "/app?list"}" aria-label="Kembali">${I.back}</a>${title}<span class="acts">${right}</span></header>`;
+export const bar = (title, right = "", back = "", cls = "", img = I.back) => `<header class="bar${cls && ` ${cls}`}"><a class="back${back ? " show" : ""}" href="${back || "/app?list"}" aria-label="${img === I.menu ? "Menu" : "Kembali"}">${img}</a>${title}<span class="acts">${right}</span></header>`;
 
 // ---------- keamanan form ----------
 
@@ -187,7 +198,7 @@ const connectGuide = (env) => {
 <details name="ai" open><summary>Claude (web dan aplikasi)</summary><ol><li>Buka Settings, lalu Connectors, lalu Add custom connector.</li><li>Tempel alamat ini, lalu tekan Izinkan saat diminta.${url}</li></ol></details>
 <details name="ai"><summary>ChatGPT</summary><ol><li>Nyalakan Developer mode di Settings. Di akun kantor, admin yang mengaktifkannya.</li><li>Tekan tombol tambah, lalu Add custom MCP server.</li><li>Tempel <code>${esc(env.PUBLIC_URL)}/mcp</code>, pilih OAuth, lalu tekan Izinkan.</li></ol></details>
 <details name="ai"><summary>Claude Code, OpenCode, Antigravity</summary><p>Jalankan di terminal, lalu tempel kunci akunmu saat diminta:</p><pre>${esc(SETUP_CMD)} login</pre></details>
-<details name="ai"><summary>Gemini dan AI lain</summary><p>Tidak perlu dihubungkan. Tempel atau unggah konteks di <a href="/app">percakapan</a>, dan pakai tombol Salin untuk AI saat menerima.</p></details></div>
+<details name="ai"><summary>Gemini dan AI lain</summary><p>Tidak perlu dihubungkan. Untuk mengirim, buka teman atau project lalu tekan <strong>Kirim manual</strong>. Untuk menerima, tekan <strong>Salin untuk AI</strong> lalu tempel ke AI-mu.</p></details></div>
 <p class="dim">Setelah terhubung, cukup bilang ke AI-mu: <strong>“kirim konteks ini ke budi”</strong> atau <strong>“cek inbox relay”</strong>.</p>`;
 };
 
@@ -261,69 +272,109 @@ export function parsePaste(text) {
   return args;
 }
 
-// ---------- percakapan ----------
+// ---------- kirim manual ----------
 
-// who: nama pengirim, hanya untuk kiriman di project ("Budi bertanya").
-export function bubble(c, me, who = "") {
-  const mine = c.from_owner === me;
-  // Cukup jam dan centang, seperti chat biasa. Rincian lain ada di dalam kartunya.
-  const state = !mine ? "" : c.flags ? '<span class="held">Ditinjau penerima dulu</span>' : c.to_owner || c.project_id ? tick(c.is_read) : "";
-  const fresh = !mine && !c.is_read ? '<span class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></span>' : "";
-  const foot = `<span class="meta">${fresh}${stamp(c.created_at)}${state}</span>`;
-  const from = who && `<span class="who">${who}</span>`;
-  if (c.quarantined) return `<li class="msgcard hold" data-id="${c.id}"><a href="/app/card?id=${c.id}">${from}<strong>${HELD}</strong><span class="snip">Isinya mencurigakan, jadi AI-mu belum bisa membacanya.</span>${foot}</a></li>`;
-  const file = docName(c) ? `<span class="fname">${I.file}${esc(docName(c))}</span>` : "";
-  const snip = oneLine(c.summary) === oneLine(c.title) ? "" : `<span class="snip">${esc(oneLine(c.summary))}</span>`;
-  return `<li class="msgcard${mine ? " mine" : ""}"${mine ? "" : ` data-id="${c.id}"`}><a href="/app/card?id=${c.id}">${from}${file}<strong>${esc(oneLine(c.title))}</strong>${snip}${foot}</a></li>`;
-}
+const KINDS = { note: ["Konteks atau dokumen", "Teks atau file .md untuk dibaca AI mereka."], question: ["Pertanyaan", "Tetap terlihat sampai ada yang menjawab."], decision: ["Keputusan", "Satu baris, satu keputusan. Dipegang semua orang dan AI-nya."] };
 
-// to: { field, value, url, label } menentukan tujuan, orang (to) atau project (p).
-const person = (name) => ({ field: "to", value: name, url: threadUrl(name), label: name === "*" ? "semua teman" : name });
-export const composer = (to, { values = {}, error, before = "", hint = "Tempel konteks, atau seret file .md ke sini" } = {}) => `<form method="post" action="/app/send" id="send"><input type="hidden" name="${to.field}" value="${esc(to.value)}">${values.project ? `<input type="hidden" name="project" value="${esc(values.project)}">` : ""}
-${notes(error)}${values.reply ? `<p class="replying"><input type="hidden" name="reply" value="${esc(values.reply.id)}">Membalas <strong>${esc(oneLine(values.reply.title))}</strong><a href="${esc(to.url)}">Batal</a></p>` : ""}${before}
-<div class="box"><ul id="files" hidden></ul><textarea id="text" name="text" rows="2" required aria-label="Konteks untuk ${esc(to.label)}" placeholder="${hint}">${esc(values.text)}</textarea>
-<div class="tools"><label class="filebtn" hidden>${I.file}File .md<input type="file" id="file" multiple accept=".md,.markdown,.txt,text/plain,text/markdown"></label><button type="button" class="link" data-copy="tpl" title="Tempel perintah ini ke Gemini atau AI lain, lalu tempel jawabannya di sini">${I.copy}Salin perintah rangkum untuk AI</button><span id="count" aria-live="polite" data-max="${LIMITS.detail}"></span><button class="go">Kirim</button></div></div><pre id="tpl" hidden>${esc(TEMPLATE)}</pre></form>`;
-
-export const sentNote = (sent, name) => (sent ? `<p class="done ${sent.flags ? "warn" : "sr"}" role="status">${sent.flags ? `Terkirim ke ${name}, tapi ditandai (${esc(sent.flags)}). Penerima perlu meninjaunya dulu.` : `Terkirim ke ${name}. AI-nya sudah bisa membacanya.`}</p>` : "");
-// data-url: alamat percakapan ini sendiri, karena alamat halaman bisa /app/sent atau /app/send.
-export const threadBox = (url, list, after) => `<div class="scroll" id="scroll"><ol class="thread" id="thread" data-url="${esc(url)}">${list}</ol>${after}</div>`;
-
-async function threadPage(env, me, to, { focus = "main", sent, values, error, data } = {}) {
-  const [loaded, found] = await Promise.all([data ?? chats(env, me), listThread(env, me, to)]);
-  data = loaded;
-  if (!data.rows.some((c) => c.name === to)) return app(me, "Tambah teman", { data, current: "/people", main: addFriend(data, me), status: 404 });
-  const cards = found.reverse();
-  const name = to === "*" ? "Semua teman" : cap(to);
-  const menu = to === "*" ? "" : `<details class="more"><summary aria-label="Pilihan">Putuskan</summary>${personForm("disconnect", to, `Ya, putuskan ${cap(to)}`, "danger")}</details>`;
-  const empty = `<li class="hello"><strong>${to === "*" ? "Kirim sekali, sampai ke semua teman." : `Kirim konteks pertamamu ke ${name}.`}</strong>Tempel teks atau file .md di bawah. Kalau AI-mu sudah terhubung, cukup bilang ke AI-mu: “kirim konteks ini ke ${to === "*" ? "semua" : esc(to)}”.</li>`;
-  return app(me, name.replace(/&#\d+;/g, ""), {
+// to: { field, value, url, back, label, kinds } menentukan tujuan, orang (to) atau project (p).
+export function composePage(me, data, to, { values = {}, error } = {}) {
+  const { reply, replace } = values;
+  const kinds = to.kinds.filter((k) => !(reply && k === "question") && !(replace && k !== "decision"));
+  const kind = kinds.includes(values.kind) ? values.kind : kinds[0];
+  const pick = kinds.length < 2 ? `<input type="hidden" name="kind" value="${kind}">` : `<div class="kinds" role="radiogroup" aria-label="Apa yang dikirim">${kinds.map((k) => `<label><input type="radio" name="kind" value="${k}"${k === kind ? " checked" : ""}><span><strong>${k === "note" && reply ? "Jawaban" : KINDS[k][0]}</strong><small>${k === "note" && reply ? "Pertanyaannya dianggap selesai." : KINDS[k][1]}</small></span></label>`).join("")}</div>`;
+  const about = reply ? `<p class="replying"><input type="hidden" name="reply" value="${esc(reply.id)}">${reply.kind === "question" ? "Pertanyaan" : "Kiriman"} ${cap(reply.from_owner)}<strong>${esc(oneLine(reply.title))}</strong></p>` : replace ? `<p class="replying"><input type="hidden" name="replaces" value="${esc(replace.ref)}">Keputusan yang diganti<strong>${esc(oneLine(replace.text))}</strong></p>` : "";
+  const title = reply ? "Jawab" : replace ? "Ganti keputusan" : "Kirim manual";
+  const hint = replace ? "Tulis keputusan yang baru" : reply ? "Tulis jawabannya di sini" : "Tulis atau tempel di sini. File .md juga bisa langsung diseret ke halaman ini.";
+  const gemini = `<details class="help"><summary>Pakai Gemini atau AI lain yang tidak bisa dihubungkan?</summary><ol><li>Salin perintah ini, lalu tempel ke AI-mu.<br><button type="button" class="quiet" data-copy="tpl">${I.copy}Salin perintah rangkum</button></li><li>Tempel jawabannya ke kotak di atas, lalu kirim.</li></ol><pre id="tpl" hidden>${esc(TEMPLATE)}</pre></details>`;
+  return app(me, title, {
     data,
-    current: to,
-    focus,
+    current: to.current,
     status: error ? 400 : 200,
-    main: `${bar(`${face(to)}<h1>${name}</h1>`, menu)}${threadBox(threadUrl(to), cards.map((c) => bubble(c, me)).join("") || empty, sentNote(sent, name))}${composer(person(to), { values, error })}`,
+    main: `${bar(`<h1>${title}</h1>`, "", to.back)}<div class="scroll"><form method="post" action="/app/send" id="send" class="col" data-url="${esc(to.url)}"><input type="hidden" name="${to.field}" value="${esc(to.value)}">${values.project ? `<input type="hidden" name="project" value="${esc(values.project)}">` : ""}
+${notes(error)}<p class="dest">Ke <strong>${to.label}</strong></p>${about}${pick}
+<div class="box"><ul id="files" hidden></ul><textarea id="text" name="text" rows="8" required aria-label="Isi kiriman" placeholder="${hint}">${esc(values.text)}</textarea>
+<div class="tools"><label class="filebtn" hidden>${I.file}Pilih file .md<input type="file" id="file" multiple accept=".md,.markdown,.txt,text/plain,text/markdown"></label><span id="count" aria-live="polite" data-max="${LIMITS.detail}"></span></div></div>
+<button class="go">Kirim</button>${reply || replace ? "" : gemini}</form></div>`,
   });
 }
 
-// Halaman utama: project terbaru, atau percakapan terbaru kalau belum ada project. Tanpa teman, langsung langkah mulai.
+export const sentNote = (sent, name) => (!sent ? "" : sent.flags ? `<p class="msg err" role="status">Terkirim ke ${name}, tapi ditandai (${esc(sent.flags)}). Penerima perlu meninjaunya dulu.</p>` : `<p class="msg ok" role="status">Terkirim ke ${name}. AI-nya sudah bisa membacanya.</p>`);
+
+const unknownPerson = (me, data) => app(me, "Tambah teman", { data, current: "/people", main: addFriend(data, me), status: 404 });
+
+async function writePage(env, me, to, { data, values, error } = {}) {
+  data = await (data ?? chats(env, me));
+  if (!data.rows.some((c) => c.name === to)) return unknownPerson(me, data);
+  return composePage(me, data, { field: "to", value: to, url: writeUrl(to), back: threadUrl(to), current: to, label: to === "*" ? "semua teman" : cap(to), kinds: values?.reply ? ["note"] : ["note", "question"] }, { values, error });
+}
+
+// ---------- satu teman ----------
+
+// Semua yang pernah dipindahkan antara saya dan teman ini, terbaru dulu.
+async function threadPage(env, me, to, { sent, data } = {}) {
+  const [loaded, cards] = await Promise.all([data ?? chats(env, me), listThread(env, me, to)]);
+  data = loaded;
+  if (!data.rows.some((c) => c.name === to)) return unknownPerson(me, data);
+  const all = to === "*";
+  const name = all ? "semua teman" : cap(to);
+  const menu = all ? "" : `<details class="more"><summary aria-label="Pilihan">Putuskan</summary>${personForm("disconnect", to, `Ya, putuskan ${cap(to)}`, "danger")}</details>`;
+  const row = (c) => {
+    const mine = c.from_owner === me;
+    const type = typeOf(c);
+    if (c.quarantined) return line("note", cardLink(c.id, c.title, true), `Dari ${cap(c.from_owner)}, ${stamp(c.created_at)}`, "", { cls: "hold" });
+    const state = !mine ? "" : c.flags ? '<span class="held">Ditinjau penerima dulu</span>' : c.to_owner ? tick(c.is_read) : "";
+    const right = c.kind !== "question" || c.answered ? state : mine ? `<span class="wait">Menunggu jawaban</span>${state}` : answerBtn(c.id);
+    return line(type, cardLink(c.id, c.title), `${TYPE[type][0]} dari ${mine ? "kamu" : cap(c.from_owner)}, ${stamp(c.created_at)}${c.kind === "question" && c.answered ? ", sudah dijawab" : ""}`, right, { fresh: !mine && !c.opened });
+  };
+  const last = Math.max(0, ...cards.filter((c) => c.from_owner !== me).map((c) => c.id));
+  const list = cards.length ? `<ul class="lines">${cards.map(row).join("")}</ul>` : blank(all ? "Belum ada. Yang kamu kirim ke sini sampai ke semua temanmu." : `Belum ada yang dipindahkan antara kamu dan ${name}. Mulai dengan salah satu kalimat untuk AI-mu.`);
+  const tell = all
+    ? [["Kirim", "kirim konteks ini ke semua temanku lewat relay"]]
+    : [["Kirim konteks atau dokumen", `kirim konteks ini ke ${to} lewat relay`], ["Baca kiriman", `cek kiriman dari ${to} di relay`], ["Tanya", `tanyakan ke ${to} lewat relay: `]];
+  return app(me, (all ? "Semua teman" : name).replace(/&#\d+;/g, ""), {
+    data,
+    current: to,
+    main: `${bar(`${face(to)}<h1>${all ? "Semua teman" : name}</h1>`, `${menu}<a class="btn quiet" href="${esc(writeUrl(to))}">Kirim manual</a>`)}<div class="scroll">${sentNote(sent, name)}<div id="live" class="ws" data-url="${esc(threadUrl(to))}"><div class="brief"><div>${sect("Kiriman", list)}</div>${say(tell)}</div><i hidden data-seen="${last}"></i></div></div>`,
+  });
+}
+
+// ---------- beranda ----------
+
 async function homePage(env, me, q) {
   const t = q.get("t");
   const p = q.get("p");
   const loading = chats(env, me);
   if (p != null) return q.get("v") === "kiriman" ? sendPage(env, me, pid(p), { data: loading }) : homeProject(env, me, pid(p), { data: loading });
-  if (t != null && NAME_OR_ALL(t)) return threadOrStart(env, me, t, loading);
-  const data = await loading;
-  if (!data.rows.length && !data.projects.length) return data.groups.length ? archivedPage(me, data, "list") : html(start(env, me, data));
-  if (t == null && data.projects.length) return homeProject(env, me, data.projects[0].group.id, { data, focus: "list" });
-  return threadPage(env, me, t ?? data.rows[0].name, { data, focus: t == null ? "list" : "main" });
-}
+  if (t != null) {
+    const to = t === "*" || NAME_RE.test(t) ? t : "";
+    return q.get("v") === "kirim" ? writePage(env, me, to, { data: loading }) : threadPage(env, me, to, { data: loading });
+  }
+  const [data, asks] = await Promise.all([loading, openAsks(env, me)]);
+  const focus = q.has("list") ? "list" : "main";
+  if (!data.rows.length && !data.projects.length) return data.groups.length ? archivedPage(me, data, focus) : html(start(env, me, data));
 
-// Percakapan yang diminta langsung: isinya diambil bersamaan dengan daftar kiri.
-const NAME_OR_ALL = (t) => t === "*" || NAME_RE.test(t);
-async function threadOrStart(env, me, t, loading) {
-  const [data, page] = await Promise.all([loading, threadPage(env, me, t, { data: loading })]);
-  if (data.rows.length || data.projects.length) return page;
-  return data.groups.length ? archivedPage(me, data, "list") : html(start(env, me, data));
+  const place = (c) => {
+    const g = c.project_id && data.groups.find((x) => x.id === c.project_id);
+    return `${cap(c.from_owner)}${g ? ` di <a href="${groupUrl(g.id)}">${esc(g.title)}</a>` : ""}, ${stamp(c.created_at)}`;
+  };
+  const todo = [
+    ...data.held.map((c) => line("note", cardLink(c.id, c.title, true), `Kiriman ${place(c)}. AI-mu belum bisa membacanya.`, `<a class="btn quiet" href="/app/card?id=${Number(c.id)}">Tinjau</a>`, { cls: "hold" })),
+    ...asks.map((c) => line("question", cardLink(c.id, c.title), `Pertanyaan ${place(c)}`, answerBtn(c.id))),
+  ];
+  const waiting = new Set(asks.map((c) => c.id));
+  const news = data.got.filter((c) => !c.quarantined && !waiting.has(c.id)).slice(0, 8);
+  const slug = data.projects[0]?.group.slug;
+  const friend = data.peers[0] || "budi";
+  const dest = slug ? `project ${slug}` : friend;
+  return app(me, "Beranda", {
+    data,
+    current: "home",
+    focus,
+    main: `${bar("<h1>Beranda</h1>", "", "", "", I.menu)}<div class="scroll"><div id="live" class="ws" data-url="/app"><p class="intro"><strong>Tempat AI kalian saling titip konteks.</strong> Kamu bilang ke AI-mu, AI temanmu langsung bisa membacanya. Tidak perlu lagi kirim file .md lewat WhatsApp.</p>
+<div class="brief"><div>${sect("Perlu kamu", todo.length ? `<ul class="lines">${todo.join("")}</ul>` : blank("Tidak ada yang menunggu kamu."), todo.length)}
+${sect("Baru sampai", news.length ? `<ul class="lines">${news.map((c) => line(typeOf(c), cardLink(c.id, c.title), `${TYPE[typeOf(c)][0]} dari ${place(c)}`, "", { fresh: !c.is_read })).join("")}</ul>` : blank("Belum ada kiriman dari temanmu."))}</div>
+${say([["Kirim konteks atau dokumen", `kirim konteks ini ke ${dest} lewat relay`], ["Baca kiriman", slug ? `cek project ${slug} di relay, lalu lanjutkan kerjaanku` : "cek relay, ada kiriman baru?"], ["Tanya", `tanyakan ke ${dest} lewat relay: `], ...(slug ? [["Catat keputusan", `catat keputusan di project ${slug} lewat relay: `]] : [])])}</div></div></div>`,
+  });
 }
 
 // Layar pertama, selama belum punya teman: dua langkah dan contoh hasilnya.
@@ -339,10 +390,9 @@ function start(env, me, data, { invite, error } = {}) {
     `<header><a class="brand" href="/app">${LOGO}Relay</a><a href="/app/people">Cari teman</a><a href="/app/settings">Pengaturan</a></header><main id="first"><div class="steps"><h1>Halo ${cap(me)}, dua langkah lagi</h1>${notes(error)}${asks}
 <section><h2>1. Undang satu teman</h2>${step1}</section>
 <section><h2>2. Hubungkan AI-mu</h2><p>Pilih yang kamu pakai. Cukup sekali.</p>${connectGuide(env)}</section></div>
-<aside class="demo"><h2>Nanti hasilnya seperti ini</h2><div class="say"><small>Kamu bilang ke AI-mu</small><p>kirim konteks login ini ke budi</p></div>
-<ol class="thread"><li class="msgcard mine"><div><strong>Endpoint login siap dipakai</strong><span class="snip">Token berlaku 15 menit. Form login bisa mulai disambungkan.</span><span class="meta"><span>14.02</span>${tick(true)}</span></div></li>
-<li class="msgcard"><div><strong>Kalau token habis, error-nya apa?</strong><span class="meta"><span>14.05</span></span></div></li>
-<li class="msgcard mine"><div><strong>401 dengan kode token_expired</strong><span class="meta"><span>14.05</span>${tick(true)}</span></div></li></ol><p class="dim">Contoh. AI Budi membaca semuanya langsung, tanpa file yang dikirim lewat chat.</p></aside></main>`
+<aside class="demo"><h2>Cara kerjanya</h2><div class="say"><small>Kamu bilang ke AI-mu</small><p>kirim konteks login ini ke budi</p></div>
+<div class="say"><small>Budi bilang ke AI-nya</small><p>cek relay, lalu buat form login-nya</p></div>
+<p>AI Budi langsung bekerja memakai konteks darimu. Tidak ada file yang diunduh atau ditempel ulang.</p><p class="dim">Yang bisa dipindahkan: konteks, dokumen, keputusan, dan pertanyaan.</p></aside></main>`
   );
 }
 
@@ -566,7 +616,7 @@ async function decisionRef(env, me, ref) {
 async function sentPage(env, me, id) {
   const h = Number.isSafeInteger(id) ? await loadCard(env, me, id) : null;
   if (!h || h.from_owner !== me) return redirect("/app");
-  if (h.project_id) return sendPage(env, me, h.project_id, { sent: h });
+  if (h.project_id) return homeProject(env, me, h.project_id, { sent: h });
   return threadPage(env, me, h.to_owner || "*", { sent: h });
 }
 
@@ -579,9 +629,9 @@ async function sendFor(env, me, q) {
   const id = Number(q.get("reply"));
   const h = Number.isSafeInteger(id) && id > 0 ? await loadCard(env, me, id) : null;
   if (h && !h.quarantined && h.from_owner !== me && h.project_id) return sendPage(env, me, h.project_id, { values: { reply: h } });
-  if (h && !h.quarantined && h.from_owner !== me) return threadPage(env, me, h.from_owner, { values: { reply: h, project: h.project || "" } });
+  if (h && !h.quarantined && h.from_owner !== me) return writePage(env, me, h.from_owner, { values: { reply: h, project: h.project || "" } });
   const to = q.get("to") || "";
-  return redirect(NAME_RE.test(to) ? threadUrl(to) : "/app");
+  return redirect(NAME_RE.test(to) ? writeUrl(to) : "/app");
 }
 
 // ---------- router ----------
@@ -599,7 +649,7 @@ async function post(request, env, ctx, path, auth) {
     }
     const h = await loadCard(env, me, id);
     if (h) await markRead(env, me, id);
-    if (h?.project_id) return redirect(sendUrl(h.project_id));
+    if (h?.project_id) return redirect(groupUrl(h.project_id));
     return redirect(h && h.from_owner !== me ? threadUrl(h.from_owner) : "/app");
   }
 
@@ -629,10 +679,10 @@ async function post(request, env, ctx, path, auth) {
       if (group && f.has("replaces") && old?.project_id !== group.id) throw new ToolError("Keputusan yang mau diganti tidak ada di project ini.");
       if (!group && values.to !== "*" && !NAME_RE.test(values.to)) throw new ToolError("Pilih dulu mau dikirim ke siapa.");
       if (values.project && !SLUG.test(values.project)) throw new ToolError("Nama project hanya huruf kecil, angka, titik, - atau _.");
-      // Pertanyaan dan keputusan hanya ada di project. Balasan atas pertanyaan bukan pertanyaan baru.
-      const kind = !group ? "note" : values.kind === "decision" ? "decision" : values.kind === "question" && !reply ? "question" : "note";
+      // Keputusan hanya ada di project. Balasan atas pertanyaan bukan pertanyaan baru.
+      const kind = group && values.kind === "decision" ? "decision" : values.kind === "question" && !reply ? "question" : "note";
       const names = f.getAll("fname");
-      if (kind !== "note" && names.length) throw new ToolError("File hanya bisa ikut di Kiriman. Pilih Kiriman, atau hapus filenya dulu.");
+      if (kind !== "note" && names.length) throw new ToolError("File hanya bisa dikirim sebagai Konteks atau dokumen. Ganti pilihannya, atau hapus filenya dulu.");
       const bodies = f.getAll("ftext");
       if (names.length !== bodies.length || names.length > LIMITS.items) throw new ToolError(`Maksimal ${LIMITS.items} file sekali kirim.`);
       const base = group ? { project: group.slug, ...(reply ? { reply_to: reply } : {}) } : { ...(values.to === "*" ? {} : { to: values.to }), ...(values.project ? { project: values.project } : {}), ...(reply ? { reply_to: reply } : {}) };
@@ -664,7 +714,7 @@ async function post(request, env, ctx, path, auth) {
       if (!(e instanceof ToolError)) throw e;
       const h = reply ? await loadCard(env, me, reply) : null;
       const again = { values: { ...values, replace: old, reply: h && !h.quarantined ? h : null }, error: e.message };
-      return group ? sendPage(env, me, group.id, again) : threadPage(env, me, values.to, again);
+      return group ? sendPage(env, me, group.id, again) : writePage(env, me, values.to, again);
     }
   }
 

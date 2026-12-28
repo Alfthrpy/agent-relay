@@ -229,28 +229,20 @@ const proxy = await getPlatformProxy({ configPath: cfg, persist: { path: path.jo
 const env = { DB: proxy.env.DB, LIVE: { getByName: () => ({ signal: async () => {} }) } };
 const status = (p) => p.then(() => 200, (e) => e.status);
 
-let t = await projects.listProjectThread(env, an, G);
-const card = t.find((c) => c.id === g1);
-ok("percakapan project: terbaru dulu, tanpa kartu pribadi", t[0].id > t.at(-1).id && !t.some((c) => c.id === priv) && t.every((c) => c.project_id === G), t.map((c) => c.id));
-ok("jumlah pembaca dan tanda dibaca semua", card.read_count === 2 && card.is_read === 1 && t.find((c) => c.id === held).is_read === 0, card);
-t = await projects.listProjectThread(env, cn, G);
-ok("tanda dibaca dan karantina dihitung per pembaca", t.find((c) => c.id === held).quarantined === 1 && t.find((c) => c.id === g1).is_read === 1);
-const last = t[0].id;
+let t = await projects.projectArchive(env, cn, G, { tab: "documents" });
+ok("karantina dihitung per pembaca", t.items.find((c) => c.id === held)?.quarantined === 1, t.items);
+ok("kartu pribadi tidak masuk arsip project", !t.items.some((c) => c.id === priv));
+const last = await env.DB.prepare("SELECT max(id) AS id FROM handoffs WHERE project_id = ?").bind(G).first("id");
 await markSeen(env, cn, `p:${G}`, last);
-await markSeen(env, dn, `p:${G}`, last);
-await markSeen(env, bn, an, last);
-t = (await projects.listProjectThread(env, bn, G)).find((c) => c.id === last);
-ok("dilihat di percakapan dihitung untuk anggota saja", t.from_owner === bn && t.read_count === 1 && t.is_read === 0, t);
 ok("dilihat bukan berarti dibuka di catatan audit", !(await projects.cardReaders(env, bn, last)).length);
-await markSeen(env, an, `p:${G}`, last);
-ok("semua sudah melihat", (await projects.listProjectThread(env, bn, G)).find((c) => c.id === last).is_read === 1 && (await projects.listProjectThread(env, cn, G)).find((c) => c.id === last).is_read === 1);
 const readers = await projects.cardReaders(env, bn, g1);
 ok("daftar pembaca berisi waktu", readers.map((q) => q.name).join() === [bn, cn].join() && readers.every((q) => /Z$/.test(q.read_at)), readers);
 ok("daftar pembaca kosong untuk orang luar dan kartu pribadi", !(await projects.cardReaders(env, en, g1)).length && !(await projects.cardReaders(env, an, priv)).length);
-for (const f of [projects.getProject, projects.listProjectThread, projects.projectArchive, projects.exportProject]) ok(`bukan anggota: ${f.name} -> 404`, (await status(f(env, dn, G))) === 404);
+for (const f of [projects.getProject, projects.projectArchive, projects.exportProject]) ok(`bukan anggota: ${f.name} -> 404`, (await status(f(env, dn, G))) === 404);
 
 t = await projects.projectArchive(env, cn, G, { tab: "documents" });
-ok("arsip dokumen", t.items.length === 1 && t.items[0].id === g1 && /skema\.md/.test(t.items[0].files) && t.next === null, t);
+const g1doc = t.items.find((c) => c.id === g1);
+ok("arsip konteks dan dokumen: tanpa pertanyaan", /skema\.md/.test(g1doc?.files) && t.next === null && !t.items.some((c) => c.id === q3), t);
 ok("arsip bisa dicari", (await projects.projectArchive(env, cn, G, { q: "DOKUMEN" })).items.length === 1 && !(await projects.projectArchive(env, cn, G, { q: "%" })).items.length);
 t = await projects.projectArchive(env, cn, G, { tab: "decisions", q: "jwt" });
 ok("arsip keputusan", t.items.length === 1 && t.items[0].text === "Pakai JWT" && t.items[0].card_id === g1 && t.items[0].index === 0 && t.items[0].replaced_by === null, t);

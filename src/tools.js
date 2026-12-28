@@ -5,7 +5,7 @@ import { LIMITS, NAME_RE, SETUP_CMD, SLUG, ToolError, ago, approxTokens, nowIso,
 import { assertNoSecrets, clean, envelope, oneLine, scan } from "./safety.js";
 import { notify, peersOf } from "./accounts.js";
 import { checkReplaces, decisionLinks, myProjects, projectBrief } from "./projects.js";
-import { ALL_READ, DIRECT, QUARANTINED, RECEIVED, UNREAD, VISIBLE } from "./visibility.js";
+import { DIRECT, IN_GROUP, OPENED_BY_ME, OPEN_QUESTION, QUARANTINED, RECEIVED, UNREAD, VISIBLE } from "./visibility.js";
 
 export const INSTRUCTIONS =
   "Relay konteks dengan agent milik orang yang sudah terhubung dengan pemilikmu. Di awal sesi panggil handoff_inbox. " +
@@ -116,7 +116,7 @@ export async function releaseCard(env, me, id) {
 export async function listCards(env, me, { project = null, includeRead = false, limit = 10 } = {}) {
   const { results } = await env.DB.prepare(
     `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.project_id, h.title, h.summary, h.reply_to, h.created_at, h.flags,
-            length(coalesce(h.detail, '')) AS dlen, ${QUARANTINED} AS quarantined,
+            h.files, h.decisions, length(coalesce(h.detail, '')) AS dlen, ${QUARANTINED} AS quarantined,
             EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = ?1) AS is_read
      FROM handoffs h
      WHERE h.from_owner <> ?1 AND ${RECEIVED} AND (?2 IS NULL OR h.project = ?2)
@@ -128,14 +128,17 @@ export async function listCards(env, me, { project = null, includeRead = false, 
   return results;
 }
 
-// Kartu yang dikirim, dengan tanda sudah dibaca (untuk satu penerima, atau semua anggota project).
-export async function listSent(env, me, limit = 50) {
+// Pertanyaan orang lain yang masih menunggu saya: dari semua project aktif, dan yang dikirim langsung dalam dua minggu terakhir.
+export async function openAsks(env, me) {
   const { results } = await env.DB.prepare(
-    `SELECT h.id, h.kind, h.to_owner, h.project, h.project_id, h.title, h.summary, h.created_at, h.flags,
-            CASE WHEN h.project_id IS NULL THEN EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = h.to_owner) ELSE ${ALL_READ} END AS is_read
-     FROM handoffs h WHERE h.from_owner = ? ORDER BY h.id DESC LIMIT ?`
+    `SELECT h.id, h.kind, h.title, h.from_owner, h.project_id, h.created_at FROM handoffs h
+     WHERE h.kind = 'question' AND h.from_owner <> ?1 AND NOT ${QUARANTINED} AND (
+       (h.project_id IS NOT NULL AND ${IN_GROUP} AND ${OPEN_QUESTION} AND EXISTS (SELECT 1 FROM projects ap WHERE ap.id = h.project_id AND ap.archived_at IS NULL))
+       OR (h.project_id IS NULL AND h.created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-14 days') AND ${DIRECT}
+           AND NOT EXISTS (SELECT 1 FROM handoffs an WHERE an.reply_to = h.id AND an.from_owner = ?1)))
+     ORDER BY h.id LIMIT 30`
   )
-    .bind(me, limit)
+    .bind(me)
     .all();
   return results;
 }
@@ -156,10 +159,11 @@ export async function seenMap(env, me) {
   return new Map(results.map((r) => [r.chat, r.last_id]));
 }
 
-// Percakapan dengan satu teman, terbaru dulu. "*" berisi kiriman saya untuk semua koneksi. Kartu project ada di listProjectThread.
+// Kiriman antara saya dan satu teman, terbaru dulu. "*" berisi kiriman saya untuk semua koneksi.
 export async function listThread(env, me, peer, limit = 50) {
   const { results } = await env.DB.prepare(
-    `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.title, h.summary, h.created_at, h.flags, h.files, ${QUARANTINED} AS quarantined,
+    `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.title, h.summary, h.created_at, h.flags, h.files, h.decisions, ${QUARANTINED} AS quarantined, ${OPENED_BY_ME} AS opened,
+            EXISTS (SELECT 1 FROM handoffs an WHERE an.reply_to = h.id AND an.from_owner <> h.from_owner AND (an.from_owner = ?1 OR an.to_owner = ?1)) AS answered,
             (EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = CASE WHEN h.from_owner = ?1 THEN h.to_owner ELSE ?1 END)
              OR EXISTS (SELECT 1 FROM seen s WHERE s.name = CASE WHEN h.from_owner = ?1 THEN h.to_owner ELSE ?1 END AND s.chat = h.from_owner AND s.last_id >= h.id)) AS is_read
      FROM handoffs h

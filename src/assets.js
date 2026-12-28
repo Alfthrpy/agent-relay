@@ -23,38 +23,38 @@ summary{cursor:pointer;font-weight:550}.help{color:var(--dim);margin:20px 0}.hel
 .side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}.side header{display:flex;align-items:center;gap:2px;height:52px;padding:0 10px 0 18px;flex:none}.side .brand{margin-right:auto}
 .side footer{flex:none;padding:8px;border-top:1px solid var(--line)}.side footer a{display:flex;align-items:center;gap:12px;min-height:40px;padding:6px 12px;border-radius:8px;color:inherit;text-decoration:none}.side footer a:hover{background:var(--hover)}.side footer a[aria-current]{background:var(--on)}.side footer svg{color:var(--dim)}
 #people{list-style:none;margin:0;padding:0 8px 8px;overflow-y:auto;flex:1}.none{color:var(--dim);padding:8px 10px}
-.chat{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;color:inherit;text-decoration:none}.chat:hover{background:var(--hover)}.chat[aria-current]{background:var(--on)}
-.av{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;flex:none;background:var(--on);font-weight:600}.chat[aria-current] .av{background:var(--bg)}
-.body{flex:1}.top,.last{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.top strong{font-weight:580;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top time{font-size:.8rem}.last{color:var(--dim);font-size:.9rem;align-items:center}.last>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.last b{background:var(--acc);color:var(--bg);font-size:.75rem;line-height:1;font-weight:650;border-radius:10px;padding:4px 7px;flex:none}.new .last,.new .top time{color:var(--ink)}.new .top strong{font-weight:700}
+.chat{display:flex;gap:10px;align-items:center;min-height:44px;padding:5px 10px;border-radius:8px;color:inherit;text-decoration:none}.chat:hover{background:var(--hover)}.chat[aria-current]{background:var(--on)}
+.chat strong{display:block;font-weight:560;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.new strong{font-weight:700}.chat small{font-size:.84rem;line-height:1.35}.chat>svg{color:var(--dim);margin:0 2px 0 5px}.av{display:grid;place-items:center;width:28px;height:28px;font-size:.85rem;border-radius:50%;flex:none;background:var(--on);font-weight:600}.chat[aria-current] .av{background:var(--bg)}
+.body{flex:1}
 .ask{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:12px 14px;margin:2px 2px 8px;display:flex;flex-wrap:wrap;gap:8px}.ask p{width:100%;margin:0}
 .app>main{display:flex;flex-direction:column;overflow:hidden}.bar{display:flex;align-items:center;gap:10px;height:52px;padding:0 16px;border-bottom:1px solid var(--line);flex:none}.bar h1{font-size:1.06rem;margin:0;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar .av{width:32px;height:32px}.acts{margin-left:auto;display:flex;gap:8px;align-items:center}
 .back{display:none;place-items:center;width:36px;height:36px;margin-left:-8px;border-radius:8px;color:var(--ink)}.back:hover{background:var(--hover)}.back.show{display:grid}.back svg{width:20px;height:20px}.from{font-weight:580;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.from time{font-weight:400;font-size:.87rem;margin-left:10px}
 .more summary{list-style:none;color:var(--dim);font-weight:450;padding:8px;font-size:.9rem}.more summary:hover{color:var(--ink)}.more summary::-webkit-details-marker{display:none}.more[open] summary{display:none}
 .scroll{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column}
-.thread{list-style:none;margin:0;padding:0;width:100%;display:flex;flex-direction:column;gap:8px}.thread:has(.hello){flex:1}.msgcard{align-self:flex-start;max-width:min(640px,80%)}.msgcard a{display:block;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:12px 16px 10px;background:var(--bg)}.msgcard a:hover{border-color:#a9b1ad}.mine{align-self:flex-end}.mine a{background:var(--mine);border-color:transparent}.msgcard strong{font-weight:620;overflow-wrap:anywhere}
-.snip{color:var(--dim);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-top:2px}.mine .snip{color:inherit;opacity:.8}.meta{display:flex;justify-content:flex-end;align-items:center;gap:5px;font-size:.78rem;line-height:1;color:var(--dim);margin-top:5px}.tick{display:inline-flex}.fresh{width:8px;height:8px;border-radius:50%;background:var(--acc)}.tick svg{width:17px;height:17px;stroke-width:2.2}.wait{opacity:.6}.busy body::before{content:"";position:fixed;inset:0 0 auto;height:2px;background:var(--acc);z-index:9;animation:go 1.2s ease-in-out infinite}@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(100%)}}#text{resize:none;overflow-y:auto}main:focus{outline:0}.sr,.done.sr{position:absolute;left:0;margin:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.fresh,.seen{color:var(--acc)}.held,.hold strong{color:var(--warn)}.hold a{background:var(--warnbg);border-color:transparent}
-.hello{margin:auto;max-width:44ch;text-align:center;color:var(--dim)}.hello strong{display:block;color:var(--ink);font-size:1.15rem;font-weight:620;margin-bottom:6px}.done{width:100%;margin:8px 0 0;text-align:right;font-size:.9rem;color:var(--acc);font-weight:550}.done.warn{color:var(--warn)}
-#send{flex:none;padding:0 16px 16px;width:100%}.box{border:1px solid #a9b1ad;border-radius:12px;background:var(--bg)}.box:focus-within{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}.over .box{border-color:var(--acc);background:var(--mine)}.box textarea{border:0;background:none;margin:0;padding:13px 16px 4px;resize:none;field-sizing:content;min-height:62px;max-height:38vh}.box textarea:focus{outline:0}
-.tools{display:flex;align-items:center;gap:2px;padding:4px 8px 8px}.filebtn{display:inline-flex;align-items:center;gap:7px;min-height:38px;margin:0;padding:6px 10px;border-radius:8px;position:relative;cursor:pointer;white-space:nowrap}.filebtn:hover{background:var(--hover)}.filebtn input{position:absolute;inset:0;margin:0;padding:0;opacity:0;cursor:pointer}.filebtn:focus-within{outline:2px solid var(--acc)}#count{margin-left:auto;padding:0 12px;color:var(--dim);font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#count.over-limit{color:var(--warn);font-weight:600}.go{background:var(--acc);border-color:var(--acc);color:var(--bg)}
-.replying{display:flex;gap:6px;margin:0;padding:0 4px 8px;color:var(--dim)}.replying strong{color:var(--ink);font-weight:580;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.replying a{margin-left:auto}
+.tick{display:inline-flex;color:var(--dim)}.tick svg{width:18px;height:18px;stroke-width:2.2}.tick.seen{color:var(--acc)}.fresh{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:9px;vertical-align:.12em}.held,.hold .t,.hold .ic{color:var(--warn)}.wait{color:var(--dim);font-size:.9rem;white-space:nowrap}
+.busy body::before{content:"";position:fixed;inset:0 0 auto;height:2px;background:var(--acc);z-index:9;animation:go 1.2s ease-in-out infinite}@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(100%)}}main:focus{outline:0}
+.dest{font-size:1.12rem;margin:0 0 18px}.replying{border-left:3px solid var(--line);padding:2px 0 2px 14px;margin:0 0 20px;color:var(--dim)}.replying strong{display:block;color:var(--ink);font-weight:580;font-size:1.06rem;overflow-wrap:anywhere}
+.box{border:1px solid #a9b1ad;border-radius:10px;background:var(--bg);margin-bottom:16px}.box:focus-within{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}.over .box{border-color:var(--acc);background:var(--mine)}.box textarea{border:0;background:none;margin:0;padding:14px 16px 4px;resize:none;min-height:180px;overflow-y:auto}.box textarea:focus{outline:0}#send>.go{min-width:140px}#send .help{margin-top:28px}#send .help ol{padding-left:20px}#send .help li{margin-bottom:12px}#send .help button{margin-top:8px}
+.tools{display:flex;align-items:center;padding:4px 8px 8px}.filebtn{display:inline-flex;align-items:center;gap:7px;min-height:38px;margin:0;padding:6px 10px;border-radius:8px;position:relative;cursor:pointer;white-space:nowrap}.filebtn:hover{background:var(--hover)}.filebtn input{position:absolute;inset:0;margin:0;padding:0;opacity:0;cursor:pointer}.filebtn:focus-within{outline:2px solid var(--acc)}#count{margin-left:auto;padding:0 8px;color:var(--dim);font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#count.over-limit{color:var(--warn);font-weight:600}.go{background:var(--acc);border-color:var(--acc);color:var(--bg)}
 .start{margin:auto;max-width:440px;padding:24px;text-align:center}.start p{color:var(--dim);font-size:1.05rem;margin-bottom:22px}.start button{min-height:46px;padding-inline:22px}.start .next{font-size:.95rem;margin:22px 0 0}
 .first header{display:flex;align-items:center;gap:24px;height:52px;padding:0 24px;border-bottom:1px solid var(--line)}.first header .brand{margin-right:auto}.first header a:not(.brand){color:var(--ink);text-decoration:none}.first header a:not(.brand):hover{text-decoration:underline}
 #first{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:calc(100dvh - 52px)}.steps{padding:28px 24px;width:100%}.steps h1{margin-bottom:20px}.steps section{margin-bottom:26px}.steps h2{font-size:1.12rem}.steps section>p{color:var(--dim)}
-.demo{background:var(--side);border-left:1px solid var(--line);padding:28px 24px}.demo h2{margin-bottom:16px}.demo .thread{margin:0 0 16px}.msgcard>div{border:1px solid var(--line);border-radius:12px;padding:12px 16px 10px;background:var(--bg)}.mine>div{background:var(--mine);border-color:transparent}.say{border-left:2px solid var(--acc);padding-left:16px;margin-bottom:18px}.say p{font-size:1.2rem;font-weight:550;margin:2px 0 0}
+.demo{background:var(--side);border-left:1px solid var(--line);padding:28px 24px}.demo h2{margin-bottom:16px}.say{border-left:2px solid var(--acc);padding-left:16px;margin-bottom:18px}.say p{font-size:1.2rem;font-weight:550;margin:2px 0 0}
 .sect{display:flex;align-items:baseline;justify-content:space-between;padding:12px 10px 4px}.sect h2{margin:0;font-size:.84rem;font-weight:580;color:var(--dim)}.sect a{font-size:.84rem;color:var(--dim);text-decoration:none}.sect a:hover,.sect a[aria-current]{color:var(--ink);text-decoration:underline}.chat>b{background:var(--acc);color:var(--bg);font-size:.75rem;line-height:1;font-weight:650;border-radius:10px;padding:4px 7px;flex:none}#people .none{font-size:.9rem;padding:4px 10px}
 .none a{color:inherit;text-decoration:none}.none a:hover,.none a[aria-current]{color:var(--ink);text-decoration:underline}.from a{color:inherit;text-decoration-color:var(--line);text-underline-offset:3px}.bar>time{font-size:.87rem}.acts{flex:none}a.link{display:inline-flex;align-items:center;min-height:40px;font-size:.9rem;text-decoration:none;white-space:nowrap}
 fieldset{border:0;padding:0;margin:0 0 18px}legend{padding:0;font-weight:550}.picks{border-top:1px solid var(--line);margin-top:8px}.picks label{display:flex;align-items:center;gap:12px;font-weight:400;margin:0;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}.picks input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--acc)}
 .bar.proj{border:0;height:58px;padding:0 24px}.proj h1{font-size:1.3rem;font-weight:680;letter-spacing:-.015em}.proj h1+a{flex:none;color:var(--dim);font-size:.9rem;white-space:nowrap;text-decoration-color:var(--line);text-underline-offset:3px;margin-top:4px}.proj h1+a:hover{color:var(--ink)}
 .tabs{display:flex;gap:24px;flex:none;border-bottom:1px solid var(--line);padding:0 24px;overflow-x:auto;scrollbar-width:none;scroll-padding-inline:24px}.tabs a{flex:none;padding:6px 0 10px;border-bottom:2px solid transparent;color:var(--dim);text-decoration:none;white-space:nowrap}.tabs a:hover{color:var(--ink)}.tabs a[aria-current]{scroll-initial-target:nearest;color:var(--ink);font-weight:580;border-color:var(--acc)}
-.ws{width:100%;max-width:1240px;padding:12px 8px 36px}.brief{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:0 52px;align-items:start}.brief section+section{margin-top:38px}.ws h2{font-size:1.18rem;letter-spacing:-.01em;margin:0 0 10px}.ws h2 span{color:var(--dim);font-weight:450;margin-left:5px}
-.lines{list-style:none;margin:0;padding:0}.lines li{display:flex;align-items:center;gap:18px;padding:13px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.lines a{color:inherit;text-decoration:none}.lines a:hover{text-decoration:underline}.lines small{margin-top:3px}.lines small a{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}.lines .t{display:block;font-size:1.06rem;line-height:1.45;font-weight:600}.lines .said{font-weight:500}.lines form,.lines .btn,.lines .link{flex:none}.lines .link{font-size:.9rem;padding-right:0;color:var(--dim)}.lines .link:hover{color:var(--ink)}aside .lines .t{font-size:1rem;font-weight:560}.old .t{text-decoration:line-through;text-decoration-thickness:1px;color:var(--dim)}.blank{color:var(--dim);border-top:1px solid var(--line);padding-top:13px;max-width:70ch}.more-of{margin:2px 0 0;padding-top:12px;border-top:1px solid var(--line)}.closed{flex:none;margin:0;padding:14px 24px;color:var(--dim);background:var(--side);border-bottom:1px solid var(--line)}
+.ws{width:100%;max-width:1240px;padding:12px 8px 36px}.brief{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,350px);gap:0 44px;align-items:start}.brief section+section{margin-top:38px}.ws h2{font-size:1.18rem;letter-spacing:-.01em;margin:0 0 10px}.ws h2 span{color:var(--dim);font-weight:450;margin-left:5px}
+.lines{list-style:none;margin:0;padding:0}.lines li{display:flex;align-items:center;gap:18px;padding:13px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.lines a{color:inherit;text-decoration:none}.lines a:hover{text-decoration:underline}.lines small{margin-top:3px}.lines small a{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}.lines .t{display:block;font-size:1.06rem;line-height:1.45;font-weight:600}.lines form,.lines .btn,.lines .link{flex:none}.lines .link{font-size:.9rem;padding-right:0;color:var(--dim)}.lines .link:hover{color:var(--ink)}.old .t{text-decoration:line-through;text-decoration-thickness:1px;color:var(--dim)}.blank{color:var(--dim);border-top:1px solid var(--line);padding-top:13px;max-width:70ch}.more-of{margin:2px 0 0;padding-top:12px;border-top:1px solid var(--line)}.closed{flex:none;margin:0;padding:14px 24px;color:var(--dim);background:var(--side);border-bottom:1px solid var(--line)}
 .ws .inrow{max-width:520px;margin:0 0 22px}.day{display:grid;grid-template-columns:150px minmax(0,1fr);border-top:1px solid var(--line)}.day h2{font-size:.94rem;font-weight:580;letter-spacing:0;margin:0;padding:14px 0;color:var(--dim)}.day .lines li:first-child{border:0}.day .at{align-self:flex-start;padding-top:3px;color:var(--dim);font-size:.87rem;font-variant-numeric:tabular-nums}.log li{padding:8px 0;border:0}.log .t{font-size:1rem;font-weight:400}.log .t a{font-weight:580}.older{display:flex;gap:20px;margin:0;padding-top:16px;border-top:1px solid var(--line)}
-.who{display:block;font-size:.84rem;font-weight:580;color:var(--dim);margin-bottom:1px}
-.kinds{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;margin:0;padding:0 8px 8px}.kinds label{margin:0;position:relative;font-weight:450;color:var(--dim);padding:4px 0;border-bottom:2px solid transparent;cursor:pointer}.kinds label:hover{color:var(--ink)}.kinds input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.kinds label:has(:checked){color:var(--ink);font-weight:580;border-color:var(--acc)}.kinds label:has(:focus-visible){outline:2px solid var(--acc);outline-offset:3px}.kinds span{color:var(--dim);font-size:.9rem;display:none}#send:has([value=question]:checked) .hq,#send:has([value=decision]:checked) .hd{display:inline}#send:has([value=question]:checked,[value=decision]:checked) :is(.filebtn,.tools .link){visibility:hidden}
-.asked{color:var(--dim);margin:0 0 6px}.asked a{color:inherit;text-underline-offset:3px}.phone{display:none}
+.kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:0 0 16px}.kinds label{margin:0;display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-weight:400;cursor:pointer}.kinds label:hover{background:var(--hover)}.kinds label:has(:checked){border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}.kinds input{width:18px;height:18px;margin:2px 0 0;padding:0;flex:none;accent-color:var(--acc)}.kinds strong{font-weight:600}.kinds small{margin-top:2px;line-height:1.4}#send:has([value=question]:checked,[value=decision]:checked) .filebtn{visibility:hidden}
+.intro{max-width:74ch;margin:4px 0 30px;color:var(--dim);font-size:1.02rem}.intro strong{display:block;color:var(--ink);font-size:1.45rem;line-height:1.3;letter-spacing:-.015em;font-weight:680;margin-bottom:6px}
+.sh{display:flex;align-items:baseline;justify-content:space-between;gap:16px}.sh a{flex:none;font-size:.9rem;color:var(--dim);text-decoration-color:var(--line);text-underline-offset:3px}.sh a:hover{color:var(--ink)}.ic{align-self:flex-start;color:var(--dim);padding-top:3px;line-height:0}.ic svg{width:19px;height:19px}.lines li:has(.ic){gap:14px}
+.tell{background:var(--side);border:1px solid var(--line);border-radius:12px;padding:18px 20px 16px}.tell ul{list-style:none;margin:0;padding:0}.tell li{padding:10px 0;border-top:1px solid var(--line)}.tell li div{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-top:2px}.tell li span{font-weight:560;line-height:1.45;overflow-wrap:anywhere}.tell .link{min-height:28px;padding:3px 6px;margin-right:-6px;font-size:.85rem}.tell .dim{margin:0;padding-top:12px;border-top:1px solid var(--line);font-size:.87rem}.gem{padding:12px 0 14px;border-top:1px solid var(--line)}.gem button{width:100%;margin-top:8px;background:var(--bg)}.scroll>.msg{flex:none;margin:4px 8px 12px}#bar{flex:none}
+.asked{color:var(--dim);margin:0 0 6px}.asked a{color:inherit;text-underline-offset:3px}
 .card .seenby{margin-top:32px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:.9rem}.seenby h2{font-size:.9rem;font-weight:580}.card .seenby ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:2px 22px}.seenby time{margin-left:7px}.seenby p,.seenby li{margin:0}
-@media(max-width:1080px){.brief{display:block}.brief aside{margin-top:38px}}@media(max-width:760px){.bar.proj,.tabs{padding-inline:16px}.bar.proj{height:52px}.proj h1{font-size:1.15rem}.tabs{gap:20px}.ws{padding:8px 4px 28px}.desk{display:none}.phone{display:block}.day{display:block}.day h2{padding:14px 0 0}.lines li{gap:12px}.closed{padding-inline:16px}}
+@media(max-width:1080px){.brief{display:block}.brief aside{margin-top:34px;max-width:620px}}@media(max-width:760px){.bar.proj,.tabs{padding-inline:16px}.bar.proj{height:52px}.proj h1{font-size:1.15rem}.tabs{gap:20px}.ws{padding:8px 4px 28px}.desk{display:none}.kinds{grid-template-columns:1fr}.intro strong{font-size:1.25rem}.day{display:block}.day h2{padding:14px 0 0}.lines li{gap:12px}.closed{padding-inline:16px}}
 .col,.card{width:100%;max-width:760px;padding:8px 8px 24px}.sep{margin-top:26px}.rows{list-style:none;margin:0;padding:0}.rows li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.inrow{display:flex;gap:8px;margin-top:6px}.inrow input{margin:0}.out{margin-top:24px}
 .card{max-width:860px;overflow-wrap:anywhere}.sum{font-size:1.08rem;line-height:1.6}.card section{margin-top:18px}.card h2{margin-bottom:4px}.card ul{margin:0;padding-left:20px}.card li{margin-bottom:5px}.raw{white-space:pre-wrap}.file{display:flex;align-items:center;gap:8px;color:var(--dim);margin:-2px 0 18px;overflow-wrap:anywhere}.file a{margin-left:6px;flex:none}.file svg,.fname svg{flex:none}.fname{display:flex;align-items:center;gap:6px;font-size:.82rem;color:var(--dim);margin-bottom:3px;overflow-wrap:anywhere}.fname svg{width:15px;height:15px}
 .tbl{overflow-x:auto;margin:0 0 18px;border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:.94rem;line-height:1.5}th,td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--line);overflow-wrap:break-word;min-width:72px}th{background:var(--side);font-weight:620}tbody tr:last-child td{border-bottom:0}td+td,th+th{border-left:1px solid var(--line)}.r{text-align:right;font-variant-numeric:tabular-nums}.c{text-align:center}
@@ -64,13 +64,13 @@ hr{border:0;border-top:1px solid var(--line);margin:26px 0}blockquote{margin:0 0
 .detail{font-size:1rem;line-height:1.7}.detail li>ul,.detail li>ol{margin:5px 0 0}.detail [id]{scroll-margin-top:12px}.detail>:first-child{margin-top:0}.detail h2,.detail h3,.detail h4{font-size:1.02rem;margin:24px 0 6px}.detail h2{font-size:1.3rem;margin-top:30px}.detail h3{font-size:1.1rem}.detail p,.detail ul,.detail ol{margin:0 0 14px}.detail ol{padding-left:22px}.detail code{background:var(--hover);border-radius:4px;padding:1px 5px}
 dl{margin:0}dl div{padding:7px 0;border-bottom:1px solid var(--line)}dd{margin:0;color:var(--dim);font:.84rem/1.6 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}.guess h2{color:var(--warn)}.note{color:var(--dim);margin-top:26px}.held-box{background:var(--warnbg);border-radius:12px;padding:20px 22px 6px;margin-bottom:26px}.held-box h1{font-size:1.3rem;color:var(--warn)}.held-box .quiet{border-color:currentColor}
 .gate main,.solo main{max-width:400px;margin:0 auto;padding:15vh 20px 48px}.solo main{max-width:560px;padding-top:7vh}.gate .brand,.solo .brand{margin-bottom:34px}.gate form{margin-top:22px}.token{border:1px solid var(--line);background:var(--side);border-radius:12px;padding:18px 20px 8px;margin:0 0 30px}.token code{background:var(--bg)}.solo .wide{margin-top:28px}.plain{list-style:none;padding:0;margin:0 0 20px}.plain li{padding:9px 0;border-bottom:1px solid var(--line)}
-@media(max-width:1180px){.long{display:flex;flex-direction:column;gap:0}.toc{position:static;order:-1;width:100%;max-width:860px;max-height:148px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:14px;flex:none}}@media(max-width:860px){#first{display:block}.demo{border:0;border-top:1px solid var(--line)}.steps{margin:0 auto}.first header{gap:16px;padding:0 18px;font-size:.9rem}}@media(max-width:760px){.app{display:block}.app>main,.side{height:100dvh}.on-list>main,.on-main>.side{display:none}.side{border:0;background:var(--bg)}.chat[aria-current]:not(:hover){background:none}.chat[aria-current] .av{background:var(--on)}.side footer a{min-height:46px}.back{display:grid}.bar{padding:0 14px}.scroll{padding:12px}#send{padding:0 10px 10px}.msgcard{max-width:90%}.col,.card{padding:4px 4px 24px}.tools .link{font-size:0;gap:0}.tools .link::after{content:"Perintah AI";font-size:.95rem;margin-left:6px}.tools .copied::after{content:"Tersalin"}button,.btn,.filebtn{min-height:44px}}
+@media(max-width:1180px){.long{display:flex;flex-direction:column;gap:0}.toc{position:static;order:-1;width:100%;max-width:860px;max-height:148px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:14px;flex:none}}@media(max-width:860px){#first{display:block}.demo{border:0;border-top:1px solid var(--line)}.steps{margin:0 auto}.first header{gap:16px;padding:0 18px;font-size:.9rem}}@media(max-width:760px){.app{display:block}.app>main,.side{height:100dvh}.on-list>main,.on-main>.side{display:none}.side{border:0;background:var(--bg)}.chat[aria-current]:not(:hover){background:none}.chat[aria-current] .av{background:var(--on)}.side footer a{min-height:46px}.back{display:grid}.bar{padding:0 14px}.scroll{padding:12px}.col,.card{padding:4px 4px 24px}button,.btn,.filebtn{min-height:44px}.tell .link{min-height:44px}#send>.go{width:100%}}
 `;
 
 export const JS = `(() => {
   const $ = (id) => document.getElementById(id);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const drafts = new Map(); // teks yang belum terkirim, per percakapan
+  const drafts = new Map(); // teks yang belum terkirim, per tujuan
   const scrolls = new Map(); // posisi baca, supaya kembali dari dokumen tidak kehilangan tempat
   let picked = [];
 
@@ -104,7 +104,8 @@ export const JS = `(() => {
       const days = Math.round((day(new Date()) - day(d)) / 864e5);
       const hour = d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
       const date = days === 1 ? "Kemarin" : d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: days > 300 ? "numeric" : undefined });
-      t.textContent = days < 1 ? hour : t.closest("#people") ? date : date + ", " + hour;
+      // Riwayat sudah dikelompokkan per hari, jadi cukup jamnya.
+      t.textContent = days < 1 || "hour" in t.dataset ? hour : date + ", " + hour;
       t.title = d.toLocaleString("id-ID", { dateStyle: "full", timeStyle: "short" });
     }
   };
@@ -118,7 +119,7 @@ export const JS = `(() => {
     $("count").textContent = note || (n > max() * 0.8 ? n.toLocaleString("id-ID") + " dari maks " + max().toLocaleString("id-ID") : "");
     // Kotak tumbuh mengikuti isi.
     text.style.height = "auto";
-    text.style.height = Math.min(text.scrollHeight + 2, innerHeight * 0.4) + "px";
+    text.style.height = Math.min(text.scrollHeight + 2, Math.max(200, innerHeight * 0.5)) + "px";
   };
   const drawFiles = () => {
     const list = $("files");
@@ -182,10 +183,12 @@ export const JS = `(() => {
   const parse = (html) => new DOMParser().parseFromString(html, "text/html");
   const script = (d) => d.querySelector("script[src]")?.getAttribute("src");
   const soft = (d) => d.body.classList.contains("app") && document.body.classList.contains("app") && script(d) === script(document);
-  const threadKey = () => $("thread")?.dataset.url;
+  const writing = () => $("send")?.dataset.url; // halaman kirim manual yang sedang terbuka
+  const box = () => document.querySelector("main .scroll");
+  let here = location.href; // alamat halaman yang sedang tampil, juga saat tombol kembali baru saja ditekan
   const remember = () => {
-    if ($("text") && threadKey()) drafts.set(threadKey(), $("text").value);
-    if ($("scroll")) scrolls.set(threadKey() || location.href, $("scroll").scrollTop);
+    if (writing()) drafts.set(writing(), $("text").value);
+    if (box()) scrolls.set(here, box().scrollTop);
   };
 
   // Siapkan isi halaman yang baru dipasang.
@@ -193,13 +196,14 @@ export const JS = `(() => {
     clock(document);
     if ($("text")) {
       document.querySelector(".filebtn").hidden = false;
-      const draft = drafts.get(threadKey());
+      const draft = drafts.get(writing());
       if (draft && !$("text").value) $("text").value = draft;
       drawFiles();
       show();
+      if (matchMedia("(hover:hover)").matches) $("text").focus();
     }
-    const at = keep && scrolls.get(threadKey() || location.href);
-    if ($("thread") && $("scroll")) $("scroll").scrollTop = at || $("scroll").scrollHeight;
+    here = location.href;
+    if (keep && box()) box().scrollTop = scrolls.get(here) || 0;
     const tab = document.querySelector(".tabs [aria-current]");
     if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - 16;
     look();
@@ -290,8 +294,7 @@ export const JS = `(() => {
     warming = setTimeout(async () => {
       if (document.hidden || navigator.connection?.saveData || !document.body.classList.contains("app")) return;
       const pick = (sel, n) => [...document.querySelectorAll(sel)].slice(0, n).map((a) => a.href);
-      const cards = [...document.querySelectorAll("#thread a[href^='/app/card']")].slice(-3).map((a) => a.href);
-      const urls = [...new Set([...pick(".tabs a", 6), ...pick("#people a.chat", 6), ...pick("#live a[href^='/app/card']", 4), ...cards])];
+      const urls = [...new Set([...pick(".tabs a", 6), ...pick("#people a.chat", 7), ...pick(".acts a", 2), ...pick("#live a[href^='/app/card'],#live a[href^='/app/send']", 6)])];
       const mine = turn;
       await Promise.all([0, 1, 2].map(async () => {
         while (urls.length && mine === turn) await fetchAhead(urls.shift());
@@ -318,14 +321,19 @@ export const JS = `(() => {
   let turn = 0;
   const bar = (on) => document.documentElement.classList.toggle("busy", on);
   const place = (d, to, { push, ...opts }) => {
-    // Teman lain, lampiran lain: file yang belum terkirim jangan ikut pindah.
-    if (d.getElementById("thread")?.dataset.url !== threadKey()) picked = [];
-    if (push && to !== location.href) history.pushState(null, "", to);
+    // Tujuan lain, lampiran lain: file yang belum terkirim jangan ikut pindah.
+    if (d.getElementById("send")?.dataset.url !== writing()) picked = [];
+    // Setelah terkirim, yang tampil adalah halaman tujuannya. Tombol kembali tidak perlu lewat formulir lagi.
+    const live = d.getElementById("live")?.dataset.url;
+    const sent = new URL(to).pathname === "/app/sent" && live;
+    if (sent) to = new URL(live, to).href;
+    if (push && to !== location.href) history[sent && writing() ? "replaceState" : "pushState"](null, "", to);
     mount(d, opts);
     document.querySelector("main h1")?.closest("main").setAttribute("tabindex", "-1");
   };
   const visit = async (url, { push = true, form, keep } = {}) => {
     const mine = ++turn;
+    const key = form && writing();
     remember();
     if (!form) {
       const k = keyOf(url);
@@ -355,7 +363,10 @@ export const JS = `(() => {
       const born = era;
       const res = await fetch(url, form ? { method: "POST", body: form } : {});
       const html = await res.text();
-      if (form) wipe();
+      if (form) {
+        wipe();
+        if (res.ok && res.redirected && key) drafts.delete(key);
+      }
       else if (res.ok && !res.redirected && born === era) stash(url, html);
       if (mine !== turn) return;
       const d = parse(html);
@@ -371,7 +382,10 @@ export const JS = `(() => {
       if (!res.ok) pages.delete(keyOf(url));
       place(d, form && !res.redirected ? location.href : res.url, { push: push || res.redirected, keep });
     } catch {
-      if (mine === turn && form) alert("Koneksi terputus. Coba lagi.");
+      if (mine === turn && form) {
+        idle();
+        alert("Koneksi terputus. Belum terkirim, coba lagi.");
+      }
       else if (mine === turn && !hit) location.href = url;
     } finally {
       clearTimeout(slow);
@@ -396,94 +410,30 @@ export const JS = `(() => {
     if (!inApp(u) || !document.body.classList.contains("app")) return;
     e.preventDefault();
     const data = new URLSearchParams(new FormData(f, e.submitter));
-    if (f.id === "send") return void send(f, u.href, data);
+    if (f.id === "send") return void send(f, u.href, data, e.submitter);
     if (f.method === "get") return void visit(u.origin + u.pathname + "?" + data);
     visit(u.href, { form: data });
   });
 
   // ---------- kirim ----------
-  // Kiriman tampil saat itu juga, lalu diganti versi server. Kalau gagal, teks dan file dikembalikan.
-  let queue = Promise.resolve();
+  const idle = () => {
+    const b = document.querySelector("#send .go");
+    if (b) b.disabled = false;
+    if (b) b.textContent = "Kirim";
+  };
   const send = (f, url, data) => {
-    const key = threadKey();
+    const b = f.querySelector(".go");
     const typed = $("text").value;
-    const files = picked;
-    if (!typed.trim() && !files.length) return;
-    if (typed.length > max() || files.some((x) => x.text.length > max())) return show("Terlalu panjang, maks " + max().toLocaleString("id-ID"));
-    for (const x of files) {
+    if (b.disabled || (!typed.trim() && !picked.length)) return;
+    if (typed.length > max() || picked.some((x) => x.text.length > max())) return show("Terlalu panjang, maks " + max().toLocaleString("id-ID"));
+    // File hanya ikut sebagai konteks atau dokumen; server menolak yang lain dengan penjelasan.
+    for (const x of picked) {
       data.append("fname", x.name);
       data.append("ftext", x.text);
     }
-    const ghosts = [...(typed.trim() ? [{ title: typed.trim().split("\\n")[0].replace(/^[#>*\\s-]+/, "").slice(0, 120) }] : []), ...files.map((x) => ({ title: x.name }))].map((x) => {
-      const li = document.createElement("li");
-      const box = document.createElement("div");
-      const title = document.createElement("strong");
-      const meta = document.createElement("span");
-      li.className = "msgcard mine wait";
-      meta.className = "meta";
-      title.textContent = x.title;
-      meta.textContent = "Mengirim…";
-      box.append(title, meta);
-      li.append(box);
-      return li;
-    });
-    $("thread")?.querySelector(".hello")?.remove();
-    $("thread")?.append(...ghosts);
-    f.querySelectorAll(".replying, .msg").forEach((x) => x.remove());
-    $("text").value = "";
-    picked = [];
-    drafts.delete(key);
-    drawFiles();
-    show();
-    $("text").focus();
-    if ($("scroll")) $("scroll").scrollTop = $("scroll").scrollHeight;
-
-    const fail = (why) => {
-      ghosts.forEach((g) => g.remove());
-      if (threadKey() !== key) return void drafts.set(key, typed);
-      $("text").value = [typed, $("text").value].filter(Boolean).join("\\n");
-      picked = [...files, ...picked].slice(0, 10);
-      drawFiles();
-      show();
-      const p = document.createElement("p");
-      p.className = "msg err";
-      p.setAttribute("role", "alert");
-      p.textContent = why;
-      $("send").querySelector(".msg")?.remove();
-      $("send").prepend(p);
-      for (const name of ["reply", "replaces"]) {
-        if (!data.get(name) || $("send").elements[name]) continue;
-        const i = document.createElement("input");
-        Object.assign(i, { type: "hidden", name, value: data.get(name) });
-        $("send").append(i);
-      }
-    };
-    queue = queue.then(async () => {
-      try {
-        const res = await fetch(url, { method: "POST", body: data });
-        const d = parse(await res.text());
-        if (!res.ok || !d.body.classList.contains("app")) return fail(d.querySelector(".msg.err, main p")?.textContent || "Belum terkirim. Coba lagi.");
-        ghosts.forEach((g) => g.remove());
-        forget(key);
-        if (threadKey() !== key) return refresh();
-        warm();
-        clock(d);
-        swap("people", d);
-        swap("thread", d);
-        // Hanya peringatan (kiriman ditahan) yang perlu terlihat; centang sudah cukup untuk yang lain.
-        const warn = d.querySelector(".done.warn");
-        $("scroll")?.querySelector(".done")?.remove();
-        if (warn) $("scroll")?.append(warn);
-        if ($("scroll")) $("scroll").scrollTop = $("scroll").scrollHeight;
-        // Jenis kiriman kembali ke awal, dan balasan yang sudah terkirim tidak menempel ke kiriman berikutnya.
-        const kinds = d.querySelector("#send .kinds");
-        if (kinds) $("send").querySelector(".kinds")?.replaceWith(kinds);
-        $("send").querySelectorAll("[type=hidden][name=reply],[type=hidden][name=replaces]").forEach((x) => x.remove());
-        if (/repl(y|ace)=/.test(location.search)) history.replaceState(null, "", key);
-      } catch {
-        fail("Koneksi terputus. Belum terkirim, coba lagi.");
-      }
-    });
+    b.disabled = true;
+    b.textContent = "Mengirim…";
+    visit(url, { form: data });
   };
 
   // ---------- pembaruan langsung ----------
@@ -491,8 +441,6 @@ export const JS = `(() => {
     const a = $(id);
     const b = next.getElementById(id);
     if (!a || !b) return;
-    const ghosts = id === "thread" ? [...a.querySelectorAll(".wait")] : [];
-    ghosts.forEach((g) => g.remove());
     const at = a.contains(document.activeElement) ? document.activeElement : null;
     const href = at && at.getAttribute("href");
     // Tombol atau isian yang sedang dipakai jangan diganggu. Fokus tautan dikembalikan ke tautan yang sama.
@@ -500,25 +448,25 @@ export const JS = `(() => {
       a.replaceChildren(...b.childNodes);
       if (href) [...a.querySelectorAll("a")].find((x) => x.getAttribute("href") === href)?.focus({ preventScroll: true });
     }
-    a.append(...ghosts);
   };
-  // Angka belum dibaca hilang begitu percakapannya benar-benar terlihat, seperti chat biasa.
+  // Angka di daftar kiri hilang begitu halaman project atau temannya benar-benar terlihat.
   const seen = new Map();
   const look = () => {
-    const t = $("thread");
-    const id = Number([...(t?.querySelectorAll("[data-id]") || [])].at(-1)?.dataset.id);
-    if (!id || document.hidden || !t.offsetParent || seen.get(t.dataset.url) >= id) return;
-    seen.set(t.dataset.url, id);
-    const row = document.querySelector('#people [aria-current] b');
+    const t = $("live");
+    const url = t?.dataset.url;
+    const id = Number(t?.querySelector("[data-seen]")?.dataset.seen);
+    if (!id || document.hidden || !t.offsetParent || seen.get(url) >= id) return;
+    seen.set(url, id);
+    const row = document.querySelector("#people [aria-current] b");
     if (row) {
       const n = Number(/^\\((\\d+)\\) /.exec(document.title)?.[1] || 0) - Number(row.textContent);
       document.title = (n > 0 ? "(" + n + ") " : "") + document.title.replace(/^\\(\\d+\\) /, "");
       row.closest("a").classList.remove("new");
       row.remove();
     }
-    fetch("/app/seen", { method: "POST", body: new URLSearchParams({ u: t.dataset.url, id }) }).then(
-      (r) => r.ok || seen.delete(t.dataset.url),
-      () => seen.delete(t.dataset.url)
+    fetch("/app/seen", { method: "POST", body: new URLSearchParams({ u: url, id }) }).then(
+      (r) => r.ok || seen.delete(url),
+      () => seen.delete(url)
     );
   };
   // Notifikasi browser, hanya saat tab tidak dilihat dan hanya kalau sudah diizinkan.
@@ -526,11 +474,10 @@ export const JS = `(() => {
     if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
     for (const a of next.querySelectorAll("#people a.new")) {
       const href = a.getAttribute("href");
-      const text = a.querySelector(".last span")?.textContent || "";
       const n = Number(a.querySelector("b")?.textContent) || 0;
       if (n <= (before.get(href) || 0)) continue;
       try {
-        const note = new Notification(a.querySelector("strong").textContent, { body: text, tag: href });
+        const note = new Notification(a.querySelector("strong").textContent, { body: "Ada kiriman baru untuk kamu dan AI-mu", tag: href });
         note.onclick = () => {
           focus();
           note.close();
@@ -557,23 +504,16 @@ export const JS = `(() => {
   // Pasang isi terbaru ke halaman yang sedang tampil tanpa mengganggu yang sedang dikerjakan.
   // same: next adalah halaman ini juga, bukan hanya sumber daftar kirinya.
   const apply = (next, same) => {
-    if ($("thread") && !$("send") !== !next.getElementById("send")) {
-      // Project baru saja diarsipkan atau dibuka lagi: kotak kirimnya ikut berubah.
-      remember();
-      return mount(next, { keep: true });
-    }
     const main = next.querySelector("main");
     const fresh = main?.innerHTML;
     clock(next);
     const unread = /^\\(\\d+\\) /.exec(next.title)?.[0] || "";
     document.title = unread + document.title.replace(/^\\(\\d+\\) /, "");
-    const box = $("scroll");
-    const bottom = box && $("thread") && box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     const now = document.querySelector("#people [aria-current]")?.getAttribute("href");
     for (const a of next.querySelectorAll("#people a")) a.getAttribute("href") === now ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
     notify(counts(), next);
     swap("people", next);
-    if (same && !$("thread") && !$("live")) {
+    if (same && !$("live")) {
       const old = document.querySelector("main");
       const using = old.querySelector("details[open]") || old.contains(document.activeElement) || (getSelection().toString() && old.contains(getSelection().anchorNode));
       if (fresh !== shown && !using) {
@@ -584,9 +524,10 @@ export const JS = `(() => {
         offer();
       }
     }
-    swap("thread", next);
-    swap("live", next);
-    if (bottom) box.scrollTop = box.scrollHeight;
+    if (next.getElementById("live")?.dataset.url === $("live")?.dataset.url) {
+      swap("bar", next);
+      swap("live", next);
+    }
     look();
   };
 
@@ -596,7 +537,8 @@ export const JS = `(() => {
     if (busy) return void (again = true);
     busy = true;
     const at = turn;
-    const src = ($("thread") || $("live"))?.dataset.url || ($("first") ? "/app" : $("people") ? "/app?list" : null);
+    const source = () => $("live")?.dataset.url || ($("first") ? "/app" : $("people") ? "/app?list" : null);
+    const src = source();
     try {
       const res = src && (await fetch(src));
       if (res && res.redirected && new URL(res.url).pathname === "/login") location.href = "/login";
@@ -604,8 +546,8 @@ export const JS = `(() => {
       else if (res && res.ok) {
         const html = await res.text();
         const next = parse(html);
-        // Pengguna sudah pindah halaman selagi menunggu.
-        if (at === turn) {
+        // Halamannya bisa sudah berganti selagi menunggu, misalnya karena kiriman baru saja selesai.
+        if (at === turn && src === source()) {
           if ($("first")) {
             const asks = (root) => root.querySelectorAll(".ask").length;
             if (next.body.classList.contains("app") || asks(next) > asks(document)) location.href = "/app";
