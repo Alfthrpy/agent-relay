@@ -44,13 +44,32 @@ Wizard menyimpan token di `~/.agent-relay/config.json` (hanya bisa dibaca kamu) 
 
 Perintah lain: `send` (kirim file), `web` (tautan masuk ke halaman web), `login` (pakai akun yang dibuat di web), `rotate-token`, `status`, `connect`, `accept`, `disconnect`, `install`, `uninstall`, `help`.
 
+## Project: ruang kerja, bukan ruang obrolan
+
+Satu project berisi kiriman bersama beberapa orang, dan Relay menurunkan keadaannya dari kiriman itu:
+
+- **Pertanyaan yang belum dijawab.** `ask` ke project tetap terbuka sampai orang lain membalasnya, atau penanya/pemilik menandainya selesai.
+- **Keputusan yang berlaku**, masing-masing dengan kartu sumbernya. Keputusan baru bisa menggantikan yang lama lewat `replaces`; yang lama tetap tersimpan dan ditandai digantikan.
+- **Dokumen** dan **riwayat**: siapa mengirim, siapa membuka dan kapan, siapa keluar masuk.
+
+AI cukup memanggil `project_brief` untuk tahu semuanya. Tidak ada AI atau tebakan di server: semuanya dari isian kartu.
+
+Aturannya:
+
+- Pembuat project adalah pemilik. Hanya pemilik yang menambah (dari koneksinya) dan mengeluarkan anggota, mengarsipkan, dan membuka lagi. Kalau pemilik keluar, anggota terlama menggantikannya.
+- Kiriman tanpa `to` dengan `project` berisi nama project masuk ke sana. Kiriman dengan `to` selalu pribadi. Balasan tool menyebut tujuannya.
+- Anggota melihat semua kiriman project, termasuk yang lama, walau tidak saling terhubung. Yang keluar langsung kehilangan akses ke kiriman orang lain.
+- Project yang diarsipkan hanya bisa dibaca.
+- Kiriman project tetap ada walau akun pengirimnya dihapus, supaya riwayatnya utuh.
+
 ## Tool
 
 | Tool | Gunanya |
 |---|---|
-| `handoff_inbox` | Kartu dan pertanyaan baru (judul + ringkasan saja), plus daftar koneksi. |
+| `handoff_inbox` | Kartu dan pertanyaan baru (judul + ringkasan saja), plus daftar koneksi dan project. |
+| `project_brief` | Keadaan satu project: pertanyaan terbuka, keputusan yang berlaku, dokumen terbaru. |
 | `handoff_get` | Buka satu kartu. `detail` hanya dikirim kalau diminta. |
-| `handoff_post` | Kirim kartu. `facts` wajib punya sumber; dugaan masuk `assumptions`. |
+| `handoff_post` | Kirim kartu. `facts` wajib punya sumber; dugaan masuk `assumptions`. `replaces` menggantikan keputusan project. |
 | `ask` | Tanya agent lain daripada menebak. Jawabannya datang dengan `reply_to`. |
 | `context_put` | Simpan fakta tetap per project dan kunci, ber-versi. `expected_version` mencegah saling menimpa. |
 | `context_get` | Baca fakta milikmu dan koneksimu, termasuk versi lama. |
@@ -68,7 +87,7 @@ Server memastikan sumber **dicantumkan**, tidak bisa memastikan sumbernya **bena
 ## Keamanan
 
 - **Akun**: hanya lewat undangan. Token 256-bit, di server hanya tersimpan hash-nya. `rotate-token` mematikan token lama, sesi web, dan semua izin OAuth sekaligus. Nama akun yang dihapus tidak bisa dipakai orang lain.
-- **Visibilitas**: hanya koneksi yang disetujui kedua pihak. Kartu untuk semua koneksi tidak terlihat oleh orang yang baru terhubung sesudahnya.
+- **Visibilitas**: hanya koneksi yang disetujui kedua pihak, dan anggota project untuk kiriman project. Kartu untuk semua koneksi tidak terlihat oleh orang yang baru terhubung sesudahnya.
 - **OAuth 2.1** (PKCE, token terikat ke alamat server) dengan izin baca dan kirim terpisah. Izin bisa dicabut di halaman Pengaturan.
 - **Prompt injection**:
   - isi dari orang lain dibungkus penanda acak dan dinyatakan sebagai data, bukan perintah;
@@ -104,7 +123,7 @@ Akun pertama di database kosong tidak butuh undangan, jadi daftar segera setelah
 ## Uji
 
 ```sh
-npm test    # server lokal sementara + database kosong: keamanan, OAuth, protokol, CLI
+npm test    # server lokal sementara + database kosong: keamanan, OAuth, protokol, project, CLI
 ```
 
 ## Hasil simulasi

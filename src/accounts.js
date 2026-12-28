@@ -178,7 +178,7 @@ export async function rotateToken(env, me) {
 export async function deleteAccount(env, me, confirm) {
   if (confirm !== me) throw new HttpError(400, "Ketik namamu persis untuk menghapus akun.");
   const mates = (await projects.myProjects(env, me)).flatMap((p) => p.members.map((m) => m.name));
-  // Kartu grup dan catatan bacanya tetap ada demi audit; kartu pribadi dihapus.
+  // Kartu project dan catatan bacanya tetap ada demi audit; kartu pribadi dihapus.
   const mine = "(SELECT id FROM handoffs WHERE from_owner = ?1 AND project_id IS NULL)";
   const group = "(SELECT id FROM handoffs WHERE project_id IS NOT NULL)";
   await env.DB.batch([
@@ -322,7 +322,7 @@ export async function notify(env, from, recipients, id, kind, group) {
     .bind(...recipients)
     .all();
   const what = kind === "question" ? "pertanyaan" : kind === "answer" ? "jawaban" : "kartu";
-  const text = `agent-relay: ${what} baru #${id} dari ${from}${group ? ` di grup ${group}` : ""}. Minta agent-mu "cek inbox relay" atau buka ${env.PUBLIC_URL}/app`;
+  const text = `agent-relay: ${what} baru #${id} dari ${from}${group ? ` di project ${group}` : ""}. Minta agent-mu "cek inbox relay" atau buka ${env.PUBLIC_URL}/app`;
   await Promise.allSettled(
     results.map(async ({ webhook }) => {
       const discord = !webhook.startsWith("https://hooks.slack.com/");
@@ -413,6 +413,8 @@ export async function handleApi(request, env, auth, path) {
       return json(await projects.archiveProject(env, me, body.id));
     case "/api/projects/reopen":
       return json(await projects.reopenProject(env, me, body.id));
+    case "/api/projects/close-question":
+      return json(await projects.closeQuestion(env, me, body.card));
     case "/api/delete-account":
       return json(await deleteAccount(env, me, body.confirm));
   }

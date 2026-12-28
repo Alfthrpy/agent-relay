@@ -1,10 +1,10 @@
-// Grup project: anggota, percakapan, arsip, dan riwayat. Dipakai halaman web, /api/projects, dan tool MCP.
+// Project: ruang kerja bersama. Anggota, pertanyaan, keputusan, dokumen, dan riwayat. Dipakai halaman web, /api/projects, dan tool MCP.
 // Semua fungsi memeriksa keanggotaan sendiri; yang bukan anggota mendapat 404.
 
 import { signal } from "./signal.js";
-import { HttpError, LIMITS, NAME_RE, SLUG, ToolError, nowIso, parseJson, placeholders } from "./lib.js";
-import { assertNoSecrets, clean, oneLine, scan } from "./safety.js";
-import { ALL_READ, QUARANTINED, READ_COUNT } from "./visibility.js";
+import { HttpError, LIMITS, NAME_RE, SLUG, ToolError, ago, nowIso, parseJson, placeholders } from "./lib.js";
+import { assertNoSecrets, clean, envelope, oneLine, scan } from "./safety.js";
+import { ALL_READ, ANSWER, CLOSED, OPEN_QUESTION, QUARANTINED, READ_COUNT } from "./visibility.js";
 
 const PAGE = 30;
 const EXPORT_MAX = 2_000_000; // karakter
@@ -16,7 +16,8 @@ async function load(env, me, id = null) {
   const { results } = await env.DB.prepare(
     `SELECT p.id, p.slug, p.title, p.created_at, p.archived_at, me.role,
             (SELECT json_group_array(json_object('name', m.name, 'role', m.role))
-             FROM (SELECT name, role FROM project_members WHERE project_id = p.id ORDER BY joined_at, rowid) m) AS members
+             FROM (SELECT name, role FROM project_members WHERE project_id = p.id ORDER BY joined_at, rowid) m) AS members,
+            (SELECT count(*) FROM handoffs h WHERE h.project_id = p.id AND ${OPEN_QUESTION}) AS question_count
      FROM project_members me JOIN projects p ON p.id = me.project_id
      WHERE me.name = ?1 AND (?2 IS NULL OR p.id = ?2)
      ORDER BY p.archived_at IS NOT NULL, coalesce((SELECT max(h.id) FROM handoffs h WHERE h.project_id = p.id), 0) DESC, p.id DESC`
@@ -31,13 +32,13 @@ export const myProjects = (env, me) => load(env, me);
 export async function getProject(env, me, id) {
   const n = Number(id);
   const [p] = Number.isSafeInteger(n) && n > 0 ? await load(env, me, n) : [];
-  if (!p) throw new HttpError(404, "Grup tidak ditemukan.");
+  if (!p) throw new HttpError(404, "Project tidak ditemukan.");
   return p;
 }
 
 async function owned(env, me, id) {
   const p = await getProject(env, me, id);
-  if (p.role !== "owner") throw new HttpError(403, "Hanya pemilik grup yang bisa melakukan ini.");
+  if (p.role !== "owner") throw new HttpError(403, "Hanya pemilik project yang bisa melakukan ini.");
   return p;
 }
 
@@ -49,17 +50,17 @@ const addEvent = "INSERT INTO project_events (project_id, actor, action, target,
 
 function titleArg(raw) {
   const title = typeof raw === "string" ? oneLine(raw) : "";
-  if (!title) throw new HttpError(400, "Isi nama grupnya dulu.");
-  if (title.length > LIMITS.groupTitle) throw new HttpError(400, `Nama grup maksimal ${LIMITS.groupTitle} karakter.`);
+  if (!title) throw new HttpError(400, "Isi nama project-nya dulu.");
+  if (title.length > LIMITS.groupTitle) throw new HttpError(400, `Nama project maksimal ${LIMITS.groupTitle} karakter.`);
   const slug = title
     .normalize("NFKD")
     .toLowerCase()
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9._]+/g, "-")
     .replace(/^[-._]+|[-._]+$/g, "");
-  if (!SLUG.test(slug)) throw new HttpError(400, "Nama grup harus memuat huruf atau angka latin.");
+  if (!SLUG.test(slug)) throw new HttpError(400, "Nama project harus memuat huruf atau angka latin.");
   // Slug tampil ke agent semua anggota di luar pembungkus data, jadi yang mencurigakan ditolak.
-  if (scan(raw, slug.replace(/[-._]+/g, " "))) throw new HttpError(400, "Nama grup terlihat seperti perintah untuk AI. Pakai nama lain.");
+  if (scan(raw, slug.replace(/[-._]+/g, " "))) throw new HttpError(400, "Nama project terlihat seperti perintah untuk AI. Pakai nama lain.");
   try {
     assertNoSecrets(title);
   } catch (e) {
@@ -68,7 +69,7 @@ function titleArg(raw) {
   return { title, slug };
 }
 
-// Yang ditambahkan harus sudah terhubung dengan pemilik, dan belum punya grup dengan slug yang sama.
+// Yang ditambahkan harus sudah terhubung dengan pemilik, dan belum punya project dengan slug yang sama.
 async function checkInvitees(env, me, slug, list) {
   for (const n of list) if (typeof n !== "string" || !NAME_RE.test(n)) throw new HttpError(400, "Nama anggota tidak valid.");
   if (!list.length) return;
@@ -82,7 +83,7 @@ async function checkInvitees(env, me, slug, list) {
   const missing = list.filter((n) => !ok.has(n));
   if (missing.length) throw new HttpError(400, `Kamu belum terhubung dengan ${missing.join(", ")}.`);
   const same = await env.DB.prepare(`SELECT name FROM project_members WHERE slug = ? AND name IN (${ph}) ORDER BY name`).bind(slug, ...list).all();
-  if (same.results.length) throw new HttpError(409, `${same.results.map((r) => r.name).join(", ")} sudah punya grup '${slug}'. Pakai nama grup lain.`);
+  if (same.results.length) throw new HttpError(409, `${same.results.map((r) => r.name).join(", ")} sudah punya project '${slug}'. Pakai nama project lain.`);
 }
 
 async function write(env, slug, batch) {
@@ -90,7 +91,7 @@ async function write(env, slug, batch) {
     return await env.DB.batch(batch);
   } catch (e) {
     // Dua permintaan bersamaan: database yang memutuskan.
-    if (String(e.message || e).includes("UNIQUE")) throw new HttpError(409, `Salah satu anggota sudah punya grup '${slug}'.`);
+    if (String(e.message || e).includes("UNIQUE")) throw new HttpError(409, `Salah satu anggota sudah punya project '${slug}'.`);
     throw e;
   }
 }
@@ -99,10 +100,10 @@ export async function createProject(env, me, { title: rawTitle, members = [] } =
   const { title, slug } = titleArg(rawTitle);
   if (!Array.isArray(members)) throw new HttpError(400, "'members' harus daftar nama.");
   const others = [...new Set(members)].filter((n) => n !== me);
-  if (others.length >= LIMITS.groupMembers) throw new HttpError(400, `Satu grup maksimal ${LIMITS.groupMembers} orang.`);
+  if (others.length >= LIMITS.groupMembers) throw new HttpError(400, `Satu project maksimal ${LIMITS.groupMembers} orang.`);
   const mine = await env.DB.prepare("SELECT count(*) AS n, sum(slug = ?) AS same FROM project_members WHERE name = ?").bind(slug, me).first();
-  if (mine.same) throw new HttpError(409, `Kamu sudah punya grup '${slug}', mungkin di arsip. Pakai nama lain.`);
-  if (mine.n >= LIMITS.groups) throw new HttpError(429, "Batas jumlah grup tercapai.");
+  if (mine.same) throw new HttpError(409, `Kamu sudah punya project '${slug}', mungkin di arsip. Pakai nama lain.`);
+  if (mine.n >= LIMITS.groups) throw new HttpError(429, "Batas jumlah project tercapai.");
   await checkInvitees(env, me, slug, others);
   const now = nowIso();
   const last = "(SELECT max(id) FROM projects)";
@@ -120,8 +121,8 @@ export async function createProject(env, me, { title: rawTitle, members = [] } =
 
 export async function addMember(env, me, id, name) {
   const p = await owned(env, me, id);
-  if (names(p).includes(name)) throw new HttpError(409, `${name} sudah ada di grup ini.`);
-  if (p.members.length >= LIMITS.groupMembers) throw new HttpError(400, `Satu grup maksimal ${LIMITS.groupMembers} orang.`);
+  if (names(p).includes(name)) throw new HttpError(409, `${name} sudah ada di project ini.`);
+  if (p.members.length >= LIMITS.groupMembers) throw new HttpError(400, `Satu project maksimal ${LIMITS.groupMembers} orang.`);
   await checkInvitees(env, me, p.slug, [name]);
   const now = nowIso();
   await write(env, p.slug, [
@@ -134,19 +135,19 @@ export async function addMember(env, me, id, name) {
 
 export async function removeMember(env, me, id, name) {
   const p = await owned(env, me, id);
-  if (name === me) throw new HttpError(400, "Kamu pemilik grup ini. Pakai 'keluar' untuk meninggalkannya.");
-  if (!names(p).includes(name)) throw new HttpError(404, "Orang itu tidak ada di grup ini.");
+  if (name === me) throw new HttpError(400, "Kamu pemilik project ini. Pakai 'keluar' untuk meninggalkannya.");
+  if (!names(p).includes(name)) throw new HttpError(404, "Orang itu tidak ada di project ini.");
   const [, del] = await env.DB.batch([
     env.DB.prepare(`${addEvent} SELECT project_id, ?, 'member_removed', name, ? FROM project_members WHERE project_id = ? AND name = ? AND role <> 'owner'`).bind(me, nowIso(), p.id, name),
     env.DB.prepare("DELETE FROM project_members WHERE project_id = ? AND name = ? AND role <> 'owner'").bind(p.id, name),
   ]);
-  if (!del.meta.changes) throw new HttpError(409, "Anggota grup baru saja berubah. Coba lagi.");
+  if (!del.meta.changes) throw new HttpError(409, "Anggota project baru saja berubah. Coba lagi.");
   await signal(env, names(p));
   return getProject(env, me, p.id);
 }
 
-// Keluar dari satu grup, atau dari semua grup (id null, saat akun dihapus). Pemilik yang keluar digantikan
-// anggota terlama; grup tanpa anggota diarsipkan. Riwayat ditulis dulu, selagi keadaan lama masih terbaca.
+// Keluar dari satu project, atau dari semua project (id null, saat akun dihapus). Pemilik yang keluar digantikan
+// anggota terlama; project tanpa anggota diarsipkan. Riwayat ditulis dulu, selagi keadaan lama masih terbaca.
 export function leaveStatements(env, me, id = null) {
   const now = nowIso();
   const mine = "m.name = ?1 AND (?2 IS NULL OR m.project_id = ?2)";
@@ -191,6 +192,108 @@ async function setArchived(env, me, id, on) {
 export const archiveProject = (env, me, id) => setArchived(env, me, id, true);
 export const reopenProject = (env, me, id) => setArchived(env, me, id, false);
 
+// Untuk pertanyaan yang tidak perlu dijawab lagi. Yang sudah dijawab tidak perlu ditandai.
+export async function closeQuestion(env, me, cardId) {
+  const h = await env.DB.prepare(
+    `SELECT h.id, h.project_id, h.from_owner, ${ANSWER} AS answer_id, ${CLOSED} AS closed FROM handoffs h
+     JOIN project_members m ON m.project_id = h.project_id AND m.name = ?1 WHERE h.id = ?2 AND h.kind = 'question'`
+  )
+    .bind(me, Number(cardId) || 0)
+    .first();
+  if (!h) throw new HttpError(404, "Pertanyaan tidak ditemukan.");
+  const p = await getProject(env, me, h.project_id);
+  if (h.from_owner !== me && p.role !== "owner") throw new HttpError(403, "Hanya penanya atau pemilik project yang bisa menandai selesai.");
+  if (p.archived_at) throw new HttpError(409, "Project ini diarsipkan dan hanya bisa dibaca.");
+  if (h.answer_id) throw new HttpError(409, `Pertanyaan ini sudah dijawab di #${h.answer_id}.`);
+  if (!h.closed) {
+    await env.DB.prepare(
+      `INSERT INTO project_events (project_id, actor, action, card_id, ts) SELECT ?1, ?2, 'question_closed', ?3, ?4
+       WHERE NOT EXISTS (SELECT 1 FROM project_events WHERE project_id = ?1 AND card_id = ?3 AND action = 'question_closed')`
+    )
+      .bind(p.id, me, h.id, nowIso())
+      .run();
+    await signal(env, names(p));
+  }
+  return { id: h.id, status: "closed" };
+}
+
+// ---------- ringkasan ----------
+
+const FILED = "(h.detail IS NOT NULL OR h.files IS NOT NULL)";
+// Satu baris per keputusan. rep = kartu penggantinya, null berarti masih berlaku.
+const DECISIONS = `handoffs h JOIN json_each(h.decisions) d LEFT JOIN decision_replacements dr ON dr.card_id = h.id AND dr.idx = d.key LEFT JOIN handoffs rep ON rep.id = dr.by_card
+  WHERE h.project_id = ?2 AND h.decisions IS NOT NULL AND NOT ${QUARANTINED}`;
+
+async function overview(env, me, p) {
+  const sql = (s) => env.DB.prepare(s).bind(me, p.id);
+  const [questions, decisions, dn, documents, fn] = await env.DB.batch([
+    // Yang paling lama menunggu dulu.
+    sql(`SELECT h.id, h.title, h.from_owner, h.created_at FROM handoffs h WHERE h.project_id = ?2 AND ${OPEN_QUESTION} ORDER BY h.id LIMIT 50`),
+    sql(`SELECT h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.created_at, h.title AS card_title FROM ${DECISIONS} AND dr.by_card IS NULL ORDER BY h.id DESC, d.key LIMIT 10`),
+    sql(`SELECT count(*) AS n FROM ${DECISIONS} AND dr.by_card IS NULL`),
+    sql(`SELECT h.id, h.title, h.from_owner, h.created_at, h.files, 0 AS quarantined FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED} ORDER BY h.id DESC LIMIT 5`),
+    sql(`SELECT count(*) AS n FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED}`),
+  ]);
+  return {
+    questions: questions.results,
+    question_count: p.question_count,
+    decisions: decisions.results,
+    decision_count: dn.results[0].n,
+    documents: documents.results,
+    document_count: fn.results[0].n,
+  };
+}
+
+export const projectOverview = async (env, me, id) => overview(env, me, await getProject(env, me, id));
+
+// Keadaan project dalam satu teks untuk AI: dipakai tool project_brief dan tombol salin di web.
+export async function projectBrief(env, me, id) {
+  const p = await getProject(env, me, id);
+  const o = await overview(env, me, p);
+  const section = (label, rows, total, empty) => {
+    if (!rows.length) return `${label}: ${empty}`;
+    const more = total > rows.length ? [`${total - rows.length} lainnya tidak ditampilkan; cari dengan search`] : [];
+    return `${label} (${total}):\n${[...rows, ...more].map((r) => `- ${r}`).join("\n")}`;
+  };
+  const day = (r) => `${r.from_owner}, ${r.created_at.slice(0, 10)}`;
+  const body = [
+    `Judul: ${p.title}`,
+    section("Pertanyaan belum dijawab", o.questions.map((q) => `#${q.id} ${q.from_owner}, ${ago(q.created_at)}: ${oneLine(q.title)}`), o.question_count, "tidak ada"),
+    section("Keputusan yang berlaku", o.decisions.map((d) => `#${d.card_id} index ${d.index}, ${day(d)}: ${oneLine(d.text)}`), o.decision_count, "belum ada"),
+    section(
+      "Dokumen terbaru",
+      o.documents.map((d) => {
+        const files = parseJson(d.files, []).map((f) => oneLine(f.path));
+        return `#${d.id} ${day(d)}: ${oneLine(d.title)}${files.length ? ` [${files.join(", ")}]` : ""}`;
+      }),
+      o.document_count,
+      "belum ada"
+    ),
+  ];
+  const members = p.members.map((m) => `${m.name}${m.role === "owner" ? " (pemilik)" : ""}`).join(", ");
+  return `Project ${p.slug}${p.archived_at ? ` (arsip sejak ${p.archived_at.slice(0, 10)}, hanya bisa dibaca)` : ""}. Kamu: ${me}. Anggota: ${members}.\n${envelope("anggota project", body.join("\n"))}`;
+}
+
+// Periksa keputusan yang mau digantikan. Pesannya sama untuk kartu yang tidak ada dan kartu di luar project.
+export async function checkReplaces(env, me, projectId, list) {
+  for (const r of list) {
+    const row = await env.DB.prepare(`SELECT dr.by_card FROM ${DECISIONS} AND h.id = ?3 AND d.key = ?4`).bind(me, projectId, r.card, r.index).first();
+    if (!row) throw new ToolError(`Keputusan #${r.card} index ${r.index} tidak ada di project ini. Tidak ada yang dikirim. Cek project_brief.`);
+    if (row.by_card) throw new ToolError(`Keputusan #${r.card} index ${r.index} sudah digantikan #${row.by_card}. Tidak ada yang dikirim. Gantikan yang berlaku sekarang; cek project_brief.`);
+  }
+}
+
+// Hubungan keputusan pada satu kartu, untuk catatan server saat kartu dibuka.
+export async function decisionLinks(env, me, cardId) {
+  const { results } = await env.DB.prepare(
+    `SELECT dr.card_id, dr.idx, dr.by_card FROM decision_replacements dr JOIN handoffs h ON h.id = dr.card_id
+     JOIN project_members m ON m.project_id = h.project_id AND m.name = ?1 WHERE dr.card_id = ?2 OR dr.by_card = ?2 ORDER BY dr.card_id, dr.idx`
+  )
+    .bind(me, cardId)
+    .all();
+  return results;
+}
+
 // ---------- percakapan dan arsip ----------
 
 export async function listProjectThread(env, me, id, limit = 50) {
@@ -219,33 +322,46 @@ export async function projectArchive(env, me, id, { tab = "documents", q = "", b
   const run = async (sql) => (await env.DB.prepare(sql).bind(me, p.id, text, from, PAGE + 1).all()).results;
 
   let rows;
-  let key = "id";
+  let next = (r) => r.id;
   if (tab === "documents") {
     rows = await run(
       `SELECT h.id, h.title, h.from_owner, h.created_at, h.files, ${QUARANTINED} AS quarantined FROM handoffs h
-       WHERE h.project_id = ?2 AND (h.detail IS NOT NULL OR h.files IS NOT NULL) AND (?4 IS NULL OR h.id < ?4)
+       WHERE h.project_id = ?2 AND ${FILED} AND (?4 IS NULL OR h.id < ?4)
          AND (?3 = '' OR (NOT ${QUARANTINED} AND ${has("h.title", "h.files", "h.detail", "h.from_owner")}))
        ORDER BY h.id DESC LIMIT ?5`
     );
   } else if (tab === "decisions") {
+    // Kursor: id kartu * 100 + sisa urutan, jadi kartu terbaru dulu dan urutan di dalam kartu tetap.
+    next = (r) => r.card_id * 100 + 99 - r.index;
     rows = await run(
-      `SELECT h.id, h.title, h.from_owner, h.created_at, h.decisions FROM handoffs h
-       WHERE h.project_id = ?2 AND h.decisions IS NOT NULL AND NOT ${QUARANTINED} AND (?4 IS NULL OR h.id < ?4) AND ${has("h.title", "h.decisions", "h.from_owner")}
-       ORDER BY h.id DESC LIMIT ?5`
+      `SELECT h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.created_at, h.title AS card_title,
+              rep.id AS rep_id, rep.from_owner AS rep_from, rep.created_at AS rep_at
+       FROM ${DECISIONS} AND (?4 IS NULL OR h.id * 100 + 99 - d.key < ?4) AND ${has("d.value", "h.title", "h.from_owner")}
+       ORDER BY h.id DESC, d.key LIMIT ?5`
     );
-    rows = rows.map((r) => ({ ...r, decisions: parseJson(r.decisions, []) }));
+    rows = rows.map(({ rep_id, rep_from, rep_at, ...r }) => ({ ...r, replaced_by: rep_id ? { card_id: rep_id, from_owner: rep_from, created_at: rep_at } : null }));
+  } else if (tab === "questions") {
+    rows = await run(
+      `SELECT q.id, q.title, q.from_owner, q.created_at, CASE WHEN q.answer_id IS NOT NULL THEN 'answered' WHEN q.closed THEN 'closed' ELSE 'open' END AS status,
+              q.answer_id, a.from_owner AS answered_by
+       FROM (SELECT h.*, ${ANSWER} AS answer_id, ${CLOSED} AS closed FROM handoffs h WHERE h.project_id = ?2 AND h.kind = 'question' AND NOT ${QUARANTINED}) q
+       LEFT JOIN handoffs a ON a.id = q.answer_id
+       WHERE (?4 IS NULL OR q.id < ?4) AND ${has("q.title", "q.from_owner", "q.detail")}
+       ORDER BY q.id DESC LIMIT ?5`
+    );
   } else if (tab === "activity") {
-    key = "key";
+    next = (r) => r.key;
     rows = await run(
       `SELECT * FROM (
-         SELECT ${cursor("e.ts", "e.id", 0)} AS key, e.ts AS at, e.actor, e.action, e.target, NULL AS card_id, NULL AS card_title FROM project_events e WHERE e.project_id = ?2
+         SELECT ${cursor("e.ts", "e.id", 0)} AS key, e.ts AS at, e.actor, e.action, e.target, e.card_id, CASE WHEN h.id IS NULL THEN NULL WHEN ${QUARANTINED} THEN '${HELD}' ELSE h.title END AS card_title
+         FROM project_events e LEFT JOIN handoffs h ON h.id = e.card_id WHERE e.project_id = ?2
          UNION ALL
          SELECT ${cursor("h.created_at", "h.id", 1)}, h.created_at, h.from_owner, 'sent', NULL, h.id, CASE WHEN ${QUARANTINED} THEN '${HELD}' ELSE h.title END FROM handoffs h WHERE h.project_id = ?2
        ) WHERE (?4 IS NULL OR key < ?4) AND ${has("actor", "target", "card_title")} ORDER BY key DESC LIMIT ?5`
     );
   } else throw new HttpError(400, "Bagian arsip tidak dikenal.");
   const items = rows.slice(0, PAGE);
-  return { items, next: rows.length > PAGE ? items[PAGE - 1][key] : null };
+  return { items, next: rows.length > PAGE ? next(items[PAGE - 1]) : null };
 }
 
 // Siapa saja yang sudah membuka, termasuk mantan anggota: ini catatan audit.
@@ -264,16 +380,17 @@ export async function cardReaders(env, me, id) {
 // ---------- ekspor ----------
 
 const EVENT_TEXT = {
-  created: (e) => `${e.actor} membuat grup`,
+  created: (e) => `${e.actor} membuat project`,
   member_added: (e) => `${e.actor} menambahkan ${e.target}`,
   member_removed: (e) => `${e.actor} mengeluarkan ${e.target}`,
   member_left: (e) => `${e.actor} keluar`,
   owner_changed: (e) => `kepemilikan pindah dari ${e.actor} ke ${e.target}`,
-  archived: (e) => `${e.actor} mengarsipkan grup`,
-  reopened: (e) => `${e.actor} membuka lagi grup`,
+  archived: (e) => `${e.actor} mengarsipkan project`,
+  reopened: (e) => `${e.actor} membuka lagi project`,
+  question_closed: (e) => `${e.actor} menandai pertanyaan #${e.card_id} selesai`,
 };
 
-function exportCard(h, readers) {
+function exportCard(h, readers, replaced) {
   const kind = h.kind === "question" ? "pertanyaan" : h.kind === "answer" ? "jawaban" : "kartu";
   const out = [`### #${h.id} ${h.quarantined ? HELD : oneLine(h.title)}`, `${h.created_at}, ${kind} dari ${h.from_owner}${h.reply_to ? `, menjawab #${h.reply_to}` : ""}`];
   if (readers.length) out.push(`Dibuka: ${readers.map((r) => `${r.reader} (${r.read_at})`).join(", ")}`);
@@ -281,11 +398,11 @@ function exportCard(h, readers) {
   out.push(oneLine(h.summary));
   const list = (label, s, f = oneLine) => {
     const a = parseJson(s, []);
-    if (a.length) out.push(`**${label}**\n\n${a.map((x) => `- ${f(x)}`).join("\n")}`);
+    if (a.length) out.push(`**${label}**\n\n${a.map((x, i) => `- ${f(x, i)}`).join("\n")}`);
   };
   list("Fakta", h.facts, (f) => `${oneLine(f.claim)} [sumber: ${oneLine(f.source)}]`);
   list("Asumsi, belum dicek pengirim", h.assumptions);
-  list("Keputusan", h.decisions);
+  list("Keputusan", h.decisions, (d, i) => `${oneLine(d)}${replaced.has(i) ? ` (digantikan #${replaced.get(i)})` : ""}`);
   list("Pertanyaan terbuka", h.open_questions);
   list("Langkah berikut", h.next_steps);
   list("File", h.files, (f) => `${oneLine(f.path)}${f.note ? ` (${oneLine(f.note)})` : ""}`);
@@ -303,7 +420,7 @@ export async function exportProject(env, me, id) {
   const { results: events } = await env.DB.prepare("SELECT * FROM project_events WHERE project_id = ? ORDER BY id").bind(p.id).all();
   const parts = [
     `# ${p.title}`,
-    `Grup project \`${p.slug}\`, dibuat ${p.created_at}${p.archived_at ? `, diarsipkan ${p.archived_at}` : ""}. Diekspor oleh ${me} pada ${nowIso()}.`,
+    `Project \`${p.slug}\`, dibuat ${p.created_at}${p.archived_at ? `, diarsipkan ${p.archived_at}` : ""}. Diekspor oleh ${me} pada ${nowIso()}.`,
     "## Anggota",
     p.members.map((m) => `- ${m.name}${m.role === "owner" ? " (pemilik)" : ""}`).join("\n"),
     "## Riwayat",
@@ -322,8 +439,12 @@ export async function exportProject(env, me, id) {
     )
       .bind(...cards.map((c) => c.id))
       .all();
+    const { results: swaps } = await env.DB.prepare(`SELECT * FROM decision_replacements WHERE card_id IN (${placeholders(cards.length)})`)
+      .bind(...cards.map((c) => c.id))
+      .all();
     for (const h of cards) {
-      const t = exportCard(h, reads.filter((r) => r.handoff_id === h.id));
+      const replaced = new Map(swaps.filter((s) => s.card_id === h.id).map((s) => [s.idx, s.by_card]));
+      const t = exportCard(h, reads.filter((r) => r.handoff_id === h.id), replaced);
       if (size + t.length > EXPORT_MAX) {
         const rest = await env.DB.prepare("SELECT count(*) AS n FROM handoffs WHERE project_id = ? AND id >= ?").bind(p.id, h.id).first("n");
         parts.push(`**Terpotong:** ${rest} kiriman mulai #${h.id} tidak dimuat karena ekspor melewati batas ukuran. Buka langsung di arsip.`);
