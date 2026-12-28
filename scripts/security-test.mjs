@@ -290,7 +290,7 @@ ok("token OAuth tidak berlaku di /api", (await post("/api/invite", rw.tok.access
 const sa = await login(A);
 const ro = await connectApp(sa.cookie, { write: false });
 r = await mcp(ro.tok.access_token, "tools/list");
-ok("izin baca saja: tool menulis disembunyikan", r.json.result.tools.length === 4, r.text);
+ok("izin baca saja: tool menulis disembunyikan", r.json.result.tools.length === 5, r.text);
 r = await tool(ro.tok.access_token, "handoff_post", { to: bn, title: "x", summary: "y" });
 ok("izin baca saja: menulis ditolak", r.isError && /hanya diberi izin membaca/.test(r.text), r.text);
 
@@ -300,7 +300,7 @@ for (const [label, versionNegotiation] of [["lama", undefined], ["2026-07-28", {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${rw.tok.access_token}` } } }));
     const { tools } = await client.listTools();
     const res = await client.callTool({ name: "handoff_inbox", arguments: {} });
-    ok(`klien MCP resmi (${label})`, tools.length === 7 && /Kamu:/.test(res.content[0].text));
+    ok(`klien MCP resmi (${label})`, tools.length === 8 && /Kamu:/.test(res.content[0].text));
     if (process.env.VERBOSE) console.log("  protokol:", client.getNegotiatedProtocolVersion?.());
   } catch (e) {
     ok(`klien MCP resmi (${label})`, false, e.stack);

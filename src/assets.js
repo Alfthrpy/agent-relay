@@ -315,10 +315,10 @@ export const JS = `(() => {
       p.textContent = why;
       $("send").querySelector(".msg")?.remove();
       $("send").prepend(p);
-      const reply = data.get("reply");
-      if (reply && !$("send").elements.reply) {
+      for (const name of ["reply", "replaces"]) {
+        if (!data.get(name) || $("send").elements[name]) continue;
         const i = document.createElement("input");
-        Object.assign(i, { type: "hidden", name: "reply", value: reply });
+        Object.assign(i, { type: "hidden", name, value: data.get(name) });
         $("send").append(i);
       }
     };
@@ -337,7 +337,11 @@ export const JS = `(() => {
         $("scroll")?.querySelector(".done")?.remove();
         if (warn) $("scroll")?.append(warn);
         if ($("scroll")) $("scroll").scrollTop = $("scroll").scrollHeight;
-        if (location.search.includes("reply=")) history.replaceState(null, "", key);
+        // Jenis kiriman kembali ke awal, dan balasan yang sudah terkirim tidak menempel ke kiriman berikutnya.
+        const kinds = d.querySelector("#send .kinds");
+        if (kinds) $("send").querySelector(".kinds")?.replaceWith(kinds);
+        $("send").querySelectorAll("[type=hidden][name=reply],[type=hidden][name=replaces]").forEach((x) => x.remove());
+        if (/repl(y|ace)=/.test(location.search)) history.replaceState(null, "", key);
       } catch {
         fail("Koneksi terputus. Belum terkirim, coba lagi.");
       }
