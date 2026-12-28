@@ -320,7 +320,7 @@ function cardBody(h, raw = false) {
   const refs = Object.entries(parseJson(h.refs, {}));
   // Untuk teks bebas, ringkasan hanya kutipan dari isi, jadi cukup tampilkan isinya.
   const text = clean(h.detail || "");
-  const quoted = text && !h.facts && excerpt(text, oneLine).summary === h.summary;
+  const quoted = text && !h.facts && excerpt(text, oneLine).summary.startsWith(oneLine(h.summary).replace(/…$/, ""));
   // Judul yang diambil dari baris pertama tidak perlu ditampilkan dua kali.
   const first = /^\s*#{1,6}\s+(.+)\n?/.exec(text);
   const md = raw || !text ? null : markdown(first && excerpt(text, oneLine).title === h.title ? text.slice(first[0].length) : text);

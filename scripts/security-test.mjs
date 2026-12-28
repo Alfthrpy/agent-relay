@@ -182,6 +182,7 @@ const fd = new URLSearchParams([["to", an], ["text", ""], ["fname", "Catatan rap
 r = await web("/app/send", { cookie: sb.cookie, form: fd });
 const lastId = Number(r.headers.get("location")?.match(/id=(\d+)/)?.[1]);
 r = await web(`/app/card?id=${lastId - 1}`, { cookie: sb.cookie });
+ok("ringkasan yang sama dengan pembuka dokumen tidak tampil dua kali", !/class="sum"/.test(r.text));
 ok("beberapa file sekaligus, nama file tersimpan", /Catatan rapat\.md/.test(r.text), r.text.slice(0, 300));
 ok("tabel, daftar bertingkat, dan garis dirender", /<td><code>K\|1<\/code><\/td><td class="r">0,20<\/td>/.test(r.text) && /<li>satu<ul><li>anak<\/li><\/ul><\/li>/.test(r.text) && /<hr>/.test(r.text) && /<strong><code>dijawab<\/code><\/strong>/.test(r.text) && /<em>Catatan:<\/em>/.test(r.text), r.text.match(/<div class="detail">[\s\S]*?<\/section>/)?.[0]);
 r = await web(`/app/file?id=${lastId - 1}`, { cookie: sb.cookie });
