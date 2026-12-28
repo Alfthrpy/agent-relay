@@ -112,7 +112,7 @@ export async function sendPage(env, me, id, { data, sent, values = {}, error } =
     .join("");
   const replace = values.replace ? `<p class="replying"><input type="hidden" name="replaces" value="${esc(values.replace.ref)}">Menggantikan <strong>${esc(oneLine(values.replace.text))}</strong><a href="${esc(sendUrl(id))}">Batal</a></p>` : "";
   const before = `${replace}<div class="kinds" role="radiogroup" aria-label="Jenis kiriman">${kinds}<span class="hq">Tetap di Ringkasan sampai ada yang menjawab.</span><span class="hd">Satu baris, satu keputusan.</span></div>`;
-  const foot = g.archived_at ? "" : composer({ field: "p", value: id, url: sendUrl(id), label: g.title }, { values, error, before, hint: "Tulis, tempel konteks, atau seret file .md ke sini" });
+  const foot = g.archived_at ? "" : composer({ field: "p", value: id, url: sendUrl(id), label: g.title }, { values, error, before, hint: values.replace ? "Tulis keputusan yang baru" : values.reply ? "Tulis jawabannya, atau seret file .md ke sini" : "Tulis, tempel konteks, atau seret file .md ke sini" });
   return app(me, g.title, {
     data,
     current: `p:${id}`,
