@@ -3,9 +3,10 @@
 import { AuthorizationError, CimdFetchError } from "@cloudflare/workers-oauth-provider";
 import { HttpError, LIMITS, NAME_RE, SETUP_CMD, SLUG, ToolError, ago, clientIp, limited, parseJson, readLimited } from "./lib.js";
 import * as acc from "./accounts.js";
-import { cardForAi, listCards, listSent, listThread, loadCard, markRead, releaseCard, runTool } from "./tools.js";
+import { cardForAi, listCards, listSent, listThread, loadCard, markRead, markSeen, releaseCard, runTool, seenMap } from "./tools.js";
 import { clean, oneLine } from "./safety.js";
 import { CSS, JS } from "./assets.js";
+import { signal } from "./signal.js";
 import { esc, excerpt, markdown } from "./markdown.js";
 import FONT from "./inter.woff2";
 
@@ -73,12 +74,14 @@ const HELD = "Ditahan, perlu kamu tinjau";
 
 // Satu baris per teman, yang paling baru di atas. "*" adalah kiriman untuk semua teman.
 async function chats(env, me) {
-  const [links, got, sent, unread] = await Promise.all([
+  const [links, got, sent, fresh, seen] = await Promise.all([
     acc.describeLinks(env, me),
     listCards(env, me, { includeRead: true, limit: 100 }),
     listSent(env, me, 100),
     listCards(env, me, { limit: 99 }),
+    seenMap(env, me),
   ]);
+  const unread = fresh.filter((c) => c.id > (seen.get(c.from_owner) || 0));
   const peers = links.connected.map((p) => p.name);
   const map = new Map(peers.map((name) => [name, { name, unread: 0, last: null }]));
   if (peers.length > 1) map.set("*", { name: "*", unread: 0, last: null });
@@ -241,10 +244,10 @@ function bubble(c, me) {
   const state = !mine ? "" : c.flags ? '<span class="held">Ditinjau penerima dulu</span>' : c.to_owner ? tick(c.is_read) : "";
   const fresh = !mine && !c.is_read ? '<span class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></span>' : "";
   const foot = `<span class="meta">${fresh}${stamp(c.created_at)}${state}</span>`;
-  if (c.quarantined) return `<li class="msgcard hold"><a href="/app/card?id=${c.id}"><strong>${HELD}</strong><span class="snip">Isinya mencurigakan, jadi AI-mu belum bisa membacanya.</span>${foot}</a></li>`;
+  if (c.quarantined) return `<li class="msgcard hold" data-id="${c.id}"><a href="/app/card?id=${c.id}"><strong>${HELD}</strong><span class="snip">Isinya mencurigakan, jadi AI-mu belum bisa membacanya.</span>${foot}</a></li>`;
   const file = docName(c) ? `<span class="fname">${I.file}${esc(docName(c))}</span>` : "";
   const snip = oneLine(c.summary) === oneLine(c.title) ? "" : `<span class="snip">${esc(oneLine(c.summary))}</span>`;
-  return `<li class="msgcard${mine ? " mine" : ""}"><a href="/app/card?id=${c.id}">${file}<strong>${esc(oneLine(c.title))}</strong>${snip}${foot}</a></li>`;
+  return `<li class="msgcard${mine ? " mine" : ""}"${mine ? "" : ` data-id="${c.id}"`}><a href="/app/card?id=${c.id}">${file}<strong>${esc(oneLine(c.title))}</strong>${snip}${foot}</a></li>`;
 }
 
 const composer = (to, { values = {}, error } = {}) => `<form method="post" action="/app/send" id="send"><input type="hidden" name="to" value="${esc(to)}">${values.project ? `<input type="hidden" name="project" value="${esc(values.project)}">` : ""}
@@ -265,7 +268,7 @@ async function threadPage(env, me, to, { focus = "main", sent, values, error, da
     current: to,
     focus,
     status: error ? 400 : 200,
-    main: `${bar(`${face(to)}<h1>${name}</h1>`, menu)}<div class="scroll" id="scroll"><ol class="thread" id="thread">${cards.map((c) => bubble(c, me)).join("") || empty}</ol>${done}</div>${composer(to, { values, error })}`,
+    main: `${bar(`${face(to)}<h1>${name}</h1>`, menu)}<div class="scroll" id="scroll"><ol class="thread" id="thread" data-url="${threadUrl(to)}">${cards.map((c) => bubble(c, me)).join("") || empty}</ol>${done}</div>${composer(to, { values, error })}`,
   });
 }
 
@@ -414,7 +417,7 @@ async function settingsPage(env, me, { error, flash } = {}) {
   const main = `${bar("<h1>Pengaturan</h1>")}<div class="scroll"><div class="col">${notes(error, flash)}
 <h2>Hubungkan AI-mu</h2>${connectGuide(env)}
 ${apps ? `<h2 class="sep">AI yang terhubung</h2><ul class="rows">${apps}</ul>` : ""}
-<h2 class="sep">Pemberitahuan</h2><form method="post" action="/app/settings"><label>Webhook Slack atau Discord<span class="inrow"><input type="password" name="webhook" autocomplete="off" placeholder="${u.webhook ? "Aktif. Kosongkan lalu simpan untuk mematikan" : "https://hooks.slack.com/services/..."}"><button name="do" value="webhook" class="quiet">Simpan</button></span><small>Dapat pesan saat ada kiriman baru. Isinya tidak ikut dikirim.</small></label></form>
+<h2 class="sep">Pemberitahuan</h2><p id="notif" hidden><button type="button" class="quiet">Nyalakan notifikasi browser</button><small>Muncul saat ada kiriman baru dan tab Relay sedang tidak kamu buka.</small></p><form method="post" action="/app/settings"><label>Webhook Slack atau Discord<span class="inrow"><input type="password" name="webhook" autocomplete="off" placeholder="${u.webhook ? "Aktif. Kosongkan lalu simpan untuk mematikan" : "https://hooks.slack.com/services/..."}"><button name="do" value="webhook" class="quiet">Simpan</button></span><small>Dapat pesan saat ada kiriman baru. Isinya tidak ikut dikirim.</small></label></form>
 <h2 class="sep">Akun ${esc(me)}</h2><div class="guide"><details><summary>Ganti kunci akun</summary><p>Pakai kalau laptop atau kuncimu hilang. Semua perangkat dan AI yang terhubung langsung keluar.</p><form method="post" action="/app/settings"><button name="do" value="rotate" class="danger">Ganti kunci sekarang</button></form></details>
 <details><summary>Hapus akun</summary><p>Semua kiriman dan catatanmu ikut terhapus. Nama ini tidak bisa dipakai lagi.</p><form method="post" action="/app/settings"><label>Ketik <strong>${esc(me)}</strong> untuk melanjutkan<input name="confirm" autocomplete="off" autocapitalize="none"></label><button name="do" value="delete" class="danger">Hapus akun</button></form></details></div>
 <form method="post" action="/logout" class="out"><button class="quiet">Keluar</button></form></div></div>`;
@@ -517,6 +520,14 @@ async function post(request, env, ctx, path, auth) {
     const h = await loadCard(env, me, id);
     if (h) await markRead(env, me, id);
     return redirect(h && h.from_owner !== me ? threadUrl(h.from_owner) : "/app");
+  }
+
+  if (path === "/app/seen") {
+    const t = new URLSearchParams((f.get("u") || "").split("?")[1] || "").get("t") || "";
+    const id = Number(f.get("id"));
+    if (!NAME_RE.test(t) || !Number.isSafeInteger(id) || id < 1) throw new HttpError(400, "Percakapan tidak dikenal.");
+    if ((await acc.peersOf(env, me)).includes(t) && (await markSeen(env, me, t, id))) await signal(env, [me, t]);
+    return new Response(null, { status: 204, headers: SEC });
   }
 
   if (path === "/app/send") {

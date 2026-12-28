@@ -118,11 +118,28 @@ export async function listSent(env, me, limit = 50) {
   return results;
 }
 
+// Tandai percakapan sudah dilihat sampai kartu tertentu. Tidak pernah mundur.
+export async function markSeen(env, me, chat, id) {
+  const r = await env.DB.prepare(
+    `INSERT INTO seen (name, chat, last_id) SELECT ?1, ?2, min(?3, (SELECT coalesce(max(id), 0) FROM handoffs))
+     WHERE true ON CONFLICT(name, chat) DO UPDATE SET last_id = excluded.last_id WHERE excluded.last_id > seen.last_id`
+  )
+    .bind(me, chat, id)
+    .run();
+  return r.meta.changes > 0;
+}
+
+export async function seenMap(env, me) {
+  const { results } = await env.DB.prepare("SELECT chat, last_id FROM seen WHERE name = ?").bind(me).all();
+  return new Map(results.map((r) => [r.chat, r.last_id]));
+}
+
 // Percakapan dengan satu teman, terbaru dulu. "*" berisi kiriman saya untuk semua koneksi.
 export async function listThread(env, me, peer, limit = 50) {
   const { results } = await env.DB.prepare(
     `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.title, h.summary, h.created_at, h.flags, h.files, ${QUARANTINED} AS quarantined,
-            EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = CASE WHEN h.from_owner = ?1 THEN h.to_owner ELSE ?1 END) AS is_read
+            (EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = CASE WHEN h.from_owner = ?1 THEN h.to_owner ELSE ?1 END)
+             OR EXISTS (SELECT 1 FROM seen s WHERE s.name = CASE WHEN h.from_owner = ?1 THEN h.to_owner ELSE ?1 END AND s.chat = h.from_owner AND s.last_id >= h.id)) AS is_read
      FROM handoffs h
      WHERE (h.from_owner = ?2 AND ${LINKED}) OR (h.from_owner = ?1 AND (h.to_owner = ?2 OR (?2 = '*' AND h.to_owner IS NULL)))
      ORDER BY h.id DESC LIMIT ?3`
