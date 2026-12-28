@@ -307,6 +307,8 @@ ok("yang dikeluarkan kehilangan akses", !(await opens(B, g1)) && !(await groups(
 ok("yang dikeluarkan tidak bisa mencari kartu orang lain", !/kuda/i.test((await tool(B, "search", { query: "skema" })).text));
 r = await post1(B, { reply_to: lastB });
 ok("balasan ke project setelah dikeluarkan ditolak, tidak ke semua koneksi", r.isError && /Tidak ada yang dikirim/.test(r.text), r.text);
+r = await post1(B, { project: "toko-app" });
+ok("nama project lama setelah dikeluarkan ditolak, tidak ke semua koneksi", r.isError && /bukan anggota/.test(r.text), r.text);
 ok("yang dikeluarkan tidak melihat pembaca kartunya", !(await projects.cardReaders(env, bn, lastB)).length);
 ok("pemilik tidak bisa mengeluarkan diri sendiri", (await post("/api/projects/remove", A, { id: G, name: an })).status === 400);
 

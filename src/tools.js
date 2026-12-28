@@ -88,6 +88,13 @@ async function destination(env, auth, args) {
   }
   if (!peers.length) throw new ToolError(noPeersMessage());
   if (to && !peers.includes(to)) throw new ToolError(`Kamu belum terhubung dengan '${to}'. Koneksi aktif: ${peers.join(", ")}.`);
+  // Mantan anggota yang AI-nya masih memakai nama project lama: tolak, jangan sebarkan ke semua koneksi.
+  if (!to && project) {
+    const former = await env.DB.prepare("SELECT 1 FROM project_events e JOIN projects p ON p.id = e.project_id WHERE p.slug = ?1 AND (e.target = ?2 OR e.actor = ?2) LIMIT 1")
+      .bind(project, auth.owner)
+      .first();
+    if (former) throw new ToolError(`Kamu sudah bukan anggota project ${project}, jadi tidak dikirim. Isi 'to' untuk mengirim ke satu orang.`);
+  }
   return { to, project, group: null, reply_to: replyTo, parent, label: to || "semua koneksi" };
 }
 
