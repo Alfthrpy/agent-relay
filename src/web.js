@@ -8,7 +8,7 @@ import { clean, oneLine } from "./safety.js";
 import { CSS, JS } from "./assets.js";
 import { esc, excerpt, markdown } from "./markdown.js";
 import * as proj from "./projects.js";
-import { archivePage, archivedPage, exportPage, groupPage, infoPage, newPage, pid, postProject } from "./web-projects.js";
+import { archivePage, archivedPage, decisionArgs, exportPage, homeProject, infoPage, newPage, pid, postProject, sendPage } from "./web-projects.js";
 import FONT from "./inter.woff2";
 
 export const SEC = {
@@ -66,23 +66,16 @@ const gate = (title, content, error) => doc(title, "gate", `<main><a class="bran
 
 // ---------- kerangka aplikasi: teman di kiri, percakapan di kanan ----------
 
-export const groupFace = (title) => `<span class="av sq" aria-hidden="true">${esc([...title][0].toUpperCase())}</span>`;
 export const face = (name) => `<span class="av" aria-hidden="true">${name === "*" ? I.people : esc(name.slice(0, 1).toUpperCase())}</span>`;
 const threadUrl = (name) => `/app?t=${encodeURIComponent(name)}`;
 export const groupUrl = (id) => `/app?p=${id}`;
+export const sendUrl = (id) => `/app?p=${id}&v=kiriman`;
 // Browser mengubahnya jadi jam setempat; tanpa skrip tetap terbaca sebagai "5 menit lalu".
 export const stamp = (at) => `<time datetime="${esc(at)}">${ago(at)}</time>`;
 const tick = (read) => `<span class="tick${read ? " seen" : ""}" role="img" aria-label="${read ? "Dibaca" : "Terkirim"}" title="${read ? "Dibaca" : "Terkirim"}">${read ? I.read : I.sent}</span>`;
 export const HELD = "Ditahan, perlu kamu tinjau";
 
-// Grup yang masih kosong diurutkan menurut waktu dibuatnya, jadi grup baru langsung di atas.
-const newest = (a, b) => {
-  const [x, y] = [a, b].map((r) => r.last?.at || r.group?.created_at || "");
-  return x === y ? (b.last?.id || 0) - (a.last?.id || 0) : x < y ? 1 : -1;
-};
-
-// Satu baris per teman atau grup project, yang paling baru di atas. "*" adalah kiriman untuk semua teman.
-// key: nama teman, atau "p:<id>" untuk grup. Titik dua tidak pernah ada di nama orang.
+// Isi daftar kiri: project di atas, lalu satu baris per teman, yang paling baru dulu. "*" adalah kiriman untuk semua teman.
 export async function chats(env, me) {
   const [links, groups, got, sent, unread] = await Promise.all([
     acc.describeLinks(env, me),
@@ -92,34 +85,32 @@ export async function chats(env, me) {
     listCards(env, me, { limit: 99 }),
   ]);
   const peers = links.connected.map((p) => p.name);
-  const map = new Map(peers.map((name) => [name, { key: name, name, unread: 0, last: null }]));
-  if (peers.length > 1) map.set("*", { key: "*", name: "*", unread: 0, last: null });
-  const active = groups.filter((g) => !g.archived_at);
-  for (const g of active) map.set(`p:${g.id}`, { key: `p:${g.id}`, group: g, unread: 0, last: null });
-  // Kartu grup hanya untuk baris grupnya, tidak pernah ke baris orangnya atau "semua teman".
-  const rowOf = (c, name) => map.get(c.project_id ? `p:${c.project_id}` : name);
-  const put = (row, c, mine) => {
-    if (!row || (row.last && c.id <= row.last.id)) return;
-    const title = !mine && c.quarantined ? HELD : esc(oneLine(c.title));
-    row.last = { id: c.id, at: c.created_at, text: mine ? `Kamu: ${title}` : row.group && title !== HELD ? `${cap(c.from_owner)}: ${title}` : title };
+  const people = new Map(peers.map((name) => [name, { name, unread: 0, last: null }]));
+  if (peers.length > 1) people.set("*", { name: "*", unread: 0, last: null });
+  const projects = groups.filter((g) => !g.archived_at).map((group) => ({ group, unread: 0 }));
+  // Kiriman project hanya dihitung di project-nya, tidak pernah di baris orangnya atau "semua teman".
+  const put = (name, c, text) => {
+    const row = c.project_id ? null : people.get(name);
+    if (row && (!row.last || c.id > row.last.id)) row.last = { id: c.id, at: c.created_at, text };
   };
-  for (const c of got) put(rowOf(c, c.from_owner), c, false);
-  for (const c of sent) put(rowOf(c, c.to_owner || "*"), c, true);
-  // Grup yang lama sepi bisa berada di luar 100 kartu terakhir.
-  const quiet = active.map((g) => map.get(`p:${g.id}`)).filter((row) => !row.last);
-  await Promise.all(quiet.map(async (row) => (await proj.listProjectThread(env, me, row.group.id, 1)).forEach((c) => put(row, c, c.from_owner === me))));
+  for (const c of got) put(c.from_owner, c, c.quarantined ? HELD : oneLine(c.title));
+  for (const c of sent) put(c.to_owner || "*", c, `Kamu: ${oneLine(c.title)}`);
   let total = 0;
   for (const c of unread) {
-    const row = rowOf(c, c.from_owner);
+    const row = c.project_id ? projects.find((x) => x.group.id === c.project_id) : people.get(c.from_owner);
     if (!row) continue;
     row.unread++;
     total++;
   }
-  return { links, peers, groups, unread: total, rows: [...map.values()].sort(newest) };
+  return { links, peers, groups, projects, unread: total, rows: [...people.values()].sort((a, b) => (b.last?.id || 0) - (a.last?.id || 0)) };
 }
 
+// current: nama teman, "p:<id>" untuk project, atau "/halaman". Titik dua tidak pernah ada di nama orang.
 export function app(me, title, { data, current = "", main, focus = "main", status = 200 }) {
-  const row = (c) => `<li><a class="chat${c.unread ? " new" : ""}" href="${c.group ? groupUrl(c.group.id) : threadUrl(c.name)}"${c.key === current ? ' aria-current="page"' : ""}>${c.group ? groupFace(c.group.title) : face(c.name)}<span class="body"><span class="top"><strong>${c.group ? esc(c.group.title) : c.name === "*" ? "Semua teman" : cap(c.name)}</strong>${c.last ? stamp(c.last.at) : ""}</span><span class="last"><span>${c.last ? c.last.text : "Belum ada kiriman"}</span>${c.unread ? `<b aria-label="${c.unread} belum dibaca">${c.unread}</b>` : ""}</span></span></a></li>`;
+  const count = (n) => (n ? `<b aria-label="${n} belum dibaca">${n}</b>` : "");
+  const link = (key, href, n, inner) => `<li><a class="chat${n ? " new" : ""}" href="${href}"${key === current ? ' aria-current="page"' : ""}>${inner}</a></li>`;
+  const project = ({ group: g, unread }) => link(`p:${g.id}`, groupUrl(g.id), unread, `<span class="body"><span class="top"><strong>${esc(g.title)}</strong></span>${g.question_count ? `<span class="last"><span>${g.question_count} belum dijawab</span></span>` : ""}</span>${count(unread)}`);
+  const row = (c) => link(c.name, threadUrl(c.name), c.unread, `${face(c.name)}<span class="body"><span class="top"><strong>${c.name === "*" ? "Semua teman" : cap(c.name)}</strong>${c.last ? stamp(c.last.at) : ""}</span><span class="last"><span>${c.last ? esc(c.last.text) : "Belum ada kiriman"}</span>${count(c.unread)}</span></span>`);
   const ask = (p) => `<li class="ask"><p><strong>${cap(p.name)}</strong> ingin terhubung. Cocokkan kode <strong>${esc(p.code)}</strong> lewat chat.</p>${personForm("accept", p.name, "Terima", "")}${personForm("reject", p.name, "Tolak")}</li>`;
   const at = (id) => (current === id ? ' aria-current="page"' : "");
   return html(
@@ -127,7 +118,8 @@ export function app(me, title, { data, current = "", main, focus = "main", statu
       `${data.unread ? `(${data.unread}) ` : ""}${title}`,
       `app on-${focus}`,
       `<aside class="side"><header><a class="brand" href="/app">${LOGO}Relay</a></header>
-<ul id="people">${data.links.incoming.map(ask).join("")}${data.rows.map(row).join("")}${data.rows.length ? "" : '<li class="none">Temanmu akan muncul di sini.</li>'}${data.groups.some((g) => g.archived_at) ? `<li class="none"><a href="/app/project/archived"${at("/archived")}>Arsip project</a></li>` : ""}</ul><footer><a href="/app/people"${at("/people")}>${I.plus}Tambah teman</a><a href="/app/project/new"${at("/project")}>${I.people}Grup project baru</a><a href="/app/settings"${at("/settings")}>${I.settings}Pengaturan</a></footer></aside><main>${main}</main>`
+<ul id="people">${data.links.incoming.map(ask).join("")}<li class="sect"><h2>Project</h2><a href="/app/project/new"${at("/project")}>Buat baru</a></li>${data.projects.map(project).join("")}${data.projects.length ? "" : '<li class="none">Satu tempat untuk pertanyaan, keputusan, dan dokumen satu project.</li>'}${data.groups.some((g) => g.archived_at) ? `<li class="none"><a href="/app/project/archived"${at("/archived")}>Arsip project</a></li>` : ""}
+<li class="sect"><h2>Langsung</h2></li>${data.rows.map(row).join("")}${data.rows.length ? "" : '<li class="none">Temanmu akan muncul di sini.</li>'}</ul><footer><a href="/app/people"${at("/people")}>${I.plus}Tambah teman</a><a href="/app/settings"${at("/settings")}>${I.settings}Pengaturan</a></footer></aside><main>${main}</main>`
     ),
     { status }
   );
@@ -136,7 +128,7 @@ export function app(me, title, { data, current = "", main, focus = "main", statu
 const personForm = (action, name, label, cls = "quiet") =>
   `<form method="post" action="/app/people"><input type="hidden" name="name" value="${esc(name)}"><button name="do" value="${action}" class="${cls}">${label}</button></form>`;
 // Tanpa back, tombol kembali hanya ada di HP dan menuju daftar.
-export const bar = (title, right = "", back = "") => `<header class="bar"><a class="back${back ? " show" : ""}" href="${back || "/app?list"}" aria-label="Kembali">${I.back}</a>${title}<span class="acts">${right}</span></header>`;
+export const bar = (title, right = "", back = "", cls = "") => `<header class="bar${cls && ` ${cls}`}"><a class="back${back ? " show" : ""}" href="${back || "/app?list"}" aria-label="Kembali">${I.back}</a>${title}<span class="acts">${right}</span></header>`;
 
 // ---------- keamanan form ----------
 
@@ -262,30 +254,30 @@ export function parsePaste(text) {
 
 // ---------- percakapan ----------
 
-// who: nama pengirim di grup, hanya saat pengirimnya berganti.
+// who: siapa dan apa, hanya untuk kiriman di project ("Budi bertanya").
 export function bubble(c, me, who = "") {
   const mine = c.from_owner === me;
   // Cukup jam dan centang, seperti chat biasa. Rincian lain ada di dalam kartunya.
   const state = !mine ? "" : c.flags ? '<span class="held">Ditinjau penerima dulu</span>' : c.to_owner || c.project_id ? tick(c.is_read) : "";
   const fresh = !mine && !c.is_read ? '<span class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></span>' : "";
   const foot = `<span class="meta">${fresh}${stamp(c.created_at)}${state}</span>`;
-  const from = who && `<span class="who">${cap(who)}</span>`;
+  const from = who && `<span class="who">${who}</span>`;
   if (c.quarantined) return `<li class="msgcard hold"><a href="/app/card?id=${c.id}">${from}<strong>${HELD}</strong><span class="snip">Isinya mencurigakan, jadi AI-mu belum bisa membacanya.</span>${foot}</a></li>`;
   const file = docName(c) ? `<span class="fname">${I.file}${esc(docName(c))}</span>` : "";
   const snip = oneLine(c.summary) === oneLine(c.title) ? "" : `<span class="snip">${esc(oneLine(c.summary))}</span>`;
   return `<li class="msgcard${mine ? " mine" : ""}"><a href="/app/card?id=${c.id}">${from}${file}<strong>${esc(oneLine(c.title))}</strong>${snip}${foot}</a></li>`;
 }
 
-// to: { field, value, url, label } menentukan tujuan, orang (to) atau grup (p).
+// to: { field, value, url, label } menentukan tujuan, orang (to) atau project (p).
 const person = (name) => ({ field: "to", value: name, url: threadUrl(name), label: name === "*" ? "semua teman" : name });
-export const composer = (to, { values = {}, error } = {}) => `<form method="post" action="/app/send" id="send"><input type="hidden" name="${to.field}" value="${esc(to.value)}">${values.project ? `<input type="hidden" name="project" value="${esc(values.project)}">` : ""}
-${notes(error)}${values.reply ? `<p class="replying"><input type="hidden" name="reply" value="${esc(values.reply.id)}">Membalas <strong>${esc(oneLine(values.reply.title))}</strong><a href="${esc(to.url)}">Batal</a></p>` : ""}
-<div class="box"><ul id="files" hidden></ul><textarea id="text" name="text" rows="2" required aria-label="Konteks untuk ${esc(to.label)}" placeholder="Tempel konteks, atau seret file .md ke sini">${esc(values.text)}</textarea>
+export const composer = (to, { values = {}, error, before = "", hint = "Tempel konteks, atau seret file .md ke sini" } = {}) => `<form method="post" action="/app/send" id="send"><input type="hidden" name="${to.field}" value="${esc(to.value)}">${values.project ? `<input type="hidden" name="project" value="${esc(values.project)}">` : ""}
+${notes(error)}${values.reply ? `<p class="replying"><input type="hidden" name="reply" value="${esc(values.reply.id)}">Membalas <strong>${esc(oneLine(values.reply.title))}</strong><a href="${esc(to.url)}">Batal</a></p>` : ""}${before}
+<div class="box"><ul id="files" hidden></ul><textarea id="text" name="text" rows="2" required aria-label="Konteks untuk ${esc(to.label)}" placeholder="${hint}">${esc(values.text)}</textarea>
 <div class="tools"><label class="filebtn" hidden>${I.file}File .md<input type="file" id="file" multiple accept=".md,.markdown,.txt,text/plain,text/markdown"></label><button type="button" class="link" data-copy="tpl" title="Tempel perintah ini ke Gemini atau AI lain, lalu tempel jawabannya di sini">${I.copy}Salin perintah rangkum untuk AI</button><span id="count" aria-live="polite" data-max="${LIMITS.detail}"></span><button class="go">Kirim</button></div></div><pre id="tpl" hidden>${esc(TEMPLATE)}</pre></form>`;
 
 export const sentNote = (sent, name) => (sent ? `<p class="done ${sent.flags ? "warn" : "sr"}" role="status">${sent.flags ? `Terkirim ke ${name}, tapi ditandai (${esc(sent.flags)}). Penerima perlu meninjaunya dulu.` : `Terkirim ke ${name}. AI-nya sudah bisa membacanya.`}</p>` : "");
 // data-url: alamat percakapan ini sendiri, karena alamat halaman bisa /app/sent atau /app/send.
-export const threadBox = (url, list, after) => `<div class="scroll" id="scroll"><ol class="thread" id="thread" data-url="${esc(url)}">${list}</ol>${after}</div>`;
+export const threadBox = (url, list, after, cls = "") => `<div class="scroll" id="scroll"><ol class="thread${cls && ` ${cls}`}" id="thread" data-url="${esc(url)}">${list}</ol>${after}</div>`;
 
 async function threadPage(env, me, to, { focus = "main", sent, values, error, data } = {}) {
   data ??= await chats(env, me);
@@ -303,16 +295,15 @@ async function threadPage(env, me, to, { focus = "main", sent, values, error, da
   });
 }
 
-// Halaman utama: percakapan terbaru. Tanpa teman, langsung langkah mulai.
+// Halaman utama: project terbaru, atau percakapan terbaru kalau belum ada project. Tanpa teman, langsung langkah mulai.
 async function homePage(env, me, q) {
   const data = await chats(env, me);
   const t = q.get("t");
   const p = q.get("p");
-  if (p != null) return groupPage(env, me, pid(p), { data });
-  if (!data.rows.length) return data.groups.length ? archivedPage(me, data, "list") : html(start(env, me, data));
-  const top = data.rows[0];
-  if (t == null && top.group) return groupPage(env, me, top.group.id, { data, focus: "list" });
-  return threadPage(env, me, t ?? top.name, { data, focus: t == null ? "list" : "main" });
+  if (p != null) return q.get("v") === "kiriman" ? sendPage(env, me, pid(p), { data }) : homeProject(env, me, pid(p), { data });
+  if (!data.rows.length && !data.projects.length) return data.groups.length ? archivedPage(me, data, "list") : html(start(env, me, data));
+  if (t == null && data.projects.length) return homeProject(env, me, data.projects[0].group.id, { data, focus: "list" });
+  return threadPage(env, me, t ?? data.rows[0].name, { data, focus: t == null ? "list" : "main" });
 }
 
 // Layar pertama, selama belum punya teman: dua langkah dan contoh hasilnya.
@@ -366,7 +357,8 @@ function cardBody(h, raw = false) {
   // Judul yang diambil dari baris pertama tidak perlu ditampilkan dua kali.
   const first = /^\s*#{1,6}\s+(.+)\n?/.exec(text);
   const md = raw || !text ? null : markdown(first && excerpt(text, oneLine).title === h.title ? text.slice(first[0].length) : text);
-  const html = `${quoted ? "" : `<p class="sum">${esc(oneLine(h.summary))}</p>`}
+  const same = oneLine(h.summary) === oneLine(h.title);
+  const html = `${quoted || same ? "" : `<p class="sum">${esc(oneLine(h.summary))}</p>`}
 ${facts.length ? `<section class="facts"><h2>Fakta</h2><dl>${facts.map((f) => `<div><dt>${esc(oneLine(f.claim))}</dt><dd>${esc(oneLine(f.source))}</dd></div>`).join("")}</dl></section>` : ""}
 ${list("Dugaan, belum dicek", h.assumptions, "guess")}${list("Keputusan", h.decisions)}${list("Pertanyaan", h.open_questions)}${list("Saran langkah berikut", h.next_steps)}
 ${files.length && !docName(h) ? `<section><h2>File</h2><ul>${files.map((f) => `<li><code>${esc(oneLine(f.path))}</code>${f.note ? ` ${esc(oneLine(f.note))}` : ""}</li>`).join("")}</ul></section>` : ""}
@@ -382,14 +374,17 @@ async function cardPage(env, me, id) {
   const to = h.project_id ? `p:${h.project_id}` : mine ? h.to_owner || "*" : h.from_owner;
   if (!mine && !h.quarantined) await markRead(env, me, h.id);
   const data = await chats(env, me);
-  // Kartu sendiri tetap bisa dibuka setelah keluar dari grupnya.
+  // Kartu sendiri tetap bisa dibuka setelah keluar dari project-nya.
   const group = h.project_id ? data.groups.find((g) => g.id === h.project_id) : null;
   const place = group && `<a href="${groupUrl(group.id)}">${esc(group.title)}</a>`;
   const name = h.project_id ? cap(h.from_owner) : to === "*" ? "semua teman" : cap(to);
-  const from = !h.project_id ? (mine ? `Kamu ke ${name}` : `Dari ${name}`) : `${mine ? "Kamu" : name} ${group ? `di ${place}` : "di grup yang sudah kamu tinggalkan"}`;
+  const from = !h.project_id ? (mine ? `Kamu ke ${name}` : `Dari ${name}`) : `${mine ? "Kamu" : name} ${group ? `di ${place}` : "di project yang sudah kamu tinggalkan"}`;
   const back = !h.project_id ? threadUrl(to) : group ? groupUrl(group.id) : "/app";
   const head = (right) => bar(`<span class="from">${from}</span>${stamp(h.created_at)}`, right, back);
-  const readers = group ? (await proj.cardReaders(env, me, h.id)): [];
+  // Jawaban menunjuk ke pertanyaannya, supaya alasan sebuah keputusan bisa ditelusuri.
+  const parent = group && h.reply_to ? await loadCard(env, me, h.reply_to) : null;
+  const asked = parent && !parent.quarantined ? `<p class="asked">Menjawab <a href="/app/card?id=${parent.id}">${esc(oneLine(parent.title))}</a></p>` : "";
+  const readers = group ? await proj.cardReaders(env, me, h.id) : [];
   const seen = group ? `<section class="seenby"><h2>Dibuka oleh</h2>${readers.length ? `<ul>${readers.map((r) => `<li>${r.name === me ? "Kamu" : cap(r.name)}${r.read_at ? stamp(r.read_at) : ""}</li>`).join("")}</ul>` : "<p>Belum ada yang membuka.</p>"}</section>` : "";
   if (h.quarantined) {
     return app(me, "Kiriman ditahan", {
@@ -407,7 +402,7 @@ async function cardPage(env, me, id) {
   return app(me, oneLine(h.title), {
     data,
     current: to,
-    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}Salin untuk AI</button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">Balas</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card"><h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${body.html}${verify}${seen}</article>${contents}</div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
+    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}Salin untuk AI</button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${h.project_id && h.kind === "question" ? "Jawab" : "Balas"}</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card">${asked}<h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${body.html}${verify}${seen}</article>${contents}</div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
   });
 }
 
@@ -461,7 +456,7 @@ async function settingsPage(env, me, { error, flash } = {}) {
 ${apps ? `<h2 class="sep">AI yang terhubung</h2><ul class="rows">${apps}</ul>` : ""}
 <h2 class="sep">Pemberitahuan</h2><form method="post" action="/app/settings"><label>Webhook Slack atau Discord<span class="inrow"><input type="password" name="webhook" autocomplete="off" placeholder="${u.webhook ? "Aktif. Kosongkan lalu simpan untuk mematikan" : "https://hooks.slack.com/services/..."}"><button name="do" value="webhook" class="quiet">Simpan</button></span><small>Dapat pesan saat ada kiriman baru. Isinya tidak ikut dikirim.</small></label></form>
 <h2 class="sep">Akun ${esc(me)}</h2><div class="guide"><details><summary>Ganti kunci akun</summary><p>Pakai kalau laptop atau kuncimu hilang. Semua perangkat dan AI yang terhubung langsung keluar.</p><form method="post" action="/app/settings"><button name="do" value="rotate" class="danger">Ganti kunci sekarang</button></form></details>
-<details><summary>Hapus akun</summary><p>Kiriman pribadi dan catatanmu ikut terhapus. Kiriman di grup project tetap tersimpan di arsip grupnya. Nama ini tidak bisa dipakai lagi.</p><form method="post" action="/app/settings"><label>Ketik <strong>${esc(me)}</strong> untuk melanjutkan<input name="confirm" autocomplete="off" autocapitalize="none"></label><button name="do" value="delete" class="danger">Hapus akun</button></form></details></div>
+<details><summary>Hapus akun</summary><p>Kiriman pribadi dan catatanmu ikut terhapus. Kiriman di project tetap tersimpan di project itu. Nama ini tidak bisa dipakai lagi.</p><form method="post" action="/app/settings"><label>Ketik <strong>${esc(me)}</strong> untuk melanjutkan<input name="confirm" autocomplete="off" autocapitalize="none"></label><button name="do" value="delete" class="danger">Hapus akun</button></form></details></div>
 <form method="post" action="/logout" class="out"><button class="quiet">Keluar</button></form></div></div>`;
   return app(me, "Pengaturan", { data, current: "/settings", main, status: error ? 400 : 200 });
 }
@@ -532,17 +527,30 @@ ${d.redirectIsLoopback ? '<p class="msg warn">Akses dikirim ke program di komput
   }
 }
 
+// "12.0" = keputusan pertama di kartu #12.
+async function decisionRef(env, me, ref) {
+  const m = /^([1-9]\d{0,11})\.(\d)$/.exec(ref || "");
+  const h = m && (await loadCard(env, me, Number(m[1])));
+  const text = h?.project_id && !h.quarantined ? parseJson(h.decisions, [])[Number(m[2])] : null;
+  return text ? { ref, card: h.id, index: Number(m[2]), text, project_id: h.project_id } : null;
+}
+
 async function sentPage(env, me, id) {
   const h = Number.isSafeInteger(id) ? await loadCard(env, me, id) : null;
   if (!h || h.from_owner !== me) return redirect("/app");
-  if (h.project_id) return groupPage(env, me, h.project_id, { sent: h });
+  if (h.project_id) return sendPage(env, me, h.project_id, { sent: h });
   return threadPage(env, me, h.to_owner || "*", { sent: h });
 }
 
 async function sendFor(env, me, q) {
+  if (q.has("replace")) {
+    const old = await decisionRef(env, me, q.get("replace"));
+    if (!old) throw new HttpError(404, "Keputusan tidak ditemukan.");
+    return sendPage(env, me, old.project_id, { values: { kind: "decision", replace: old } });
+  }
   const id = Number(q.get("reply"));
   const h = Number.isSafeInteger(id) && id > 0 ? await loadCard(env, me, id) : null;
-  if (h && !h.quarantined && h.from_owner !== me && h.project_id) return groupPage(env, me, h.project_id, { values: { reply: h } });
+  if (h && !h.quarantined && h.from_owner !== me && h.project_id) return sendPage(env, me, h.project_id, { values: { reply: h } });
   if (h && !h.quarantined && h.from_owner !== me) return threadPage(env, me, h.from_owner, { values: { reply: h, project: h.project || "" } });
   const to = q.get("to") || "";
   return redirect(NAME_RE.test(to) ? threadUrl(to) : "/app");
@@ -563,21 +571,26 @@ async function post(request, env, ctx, path, auth) {
     }
     const h = await loadCard(env, me, id);
     if (h) await markRead(env, me, id);
-    if (h?.project_id) return redirect(groupUrl(h.project_id));
+    if (h?.project_id) return redirect(sendUrl(h.project_id));
     return redirect(h && h.from_owner !== me ? threadUrl(h.from_owner) : "/app");
   }
 
   if (path === "/app/send") {
     const reply = /^[1-9]\d{0,11}$/.test(f.get("reply") || "") ? Number(f.get("reply")) : null;
-    // Tujuan grup diperiksa di sini juga: kalau grupnya tidak ada atau sudah diarsipkan, tidak ada yang terkirim.
+    // Project diperiksa di sini juga: kalau tidak ada atau sudah diarsipkan, tidak ada yang terkirim.
     const group = f.has("p") ? await proj.getProject(env, me, pid(f.get("p"))) : null;
-    const values = { reply, to: f.get("to") || "", project: (f.get("project") || "").trim(), text: f.get("text") || "" };
+    const values = { reply, to: f.get("to") || "", project: (f.get("project") || "").trim(), text: f.get("text") || "", kind: f.get("kind") || "note" };
+    const old = group && f.has("replaces") ? await decisionRef(env, me, f.get("replaces")) : null;
     try {
-      if (group?.archived_at) throw new ToolError("Grup ini sudah diarsipkan, jadi hanya bisa dibaca.");
-      if (group && reply && (await loadCard(env, me, reply))?.project_id !== group.id) throw new ToolError("Kiriman yang dibalas tidak ada di grup ini.");
+      if (group?.archived_at) throw new ToolError("Project ini sudah diarsipkan, jadi hanya bisa dibaca.");
+      if (group && reply && (await loadCard(env, me, reply))?.project_id !== group.id) throw new ToolError("Kiriman yang dibalas tidak ada di project ini.");
+      if (group && f.has("replaces") && old?.project_id !== group.id) throw new ToolError("Keputusan yang mau diganti tidak ada di project ini.");
       if (!group && values.to !== "*" && !NAME_RE.test(values.to)) throw new ToolError("Pilih dulu mau dikirim ke siapa.");
       if (values.project && !SLUG.test(values.project)) throw new ToolError("Nama project hanya huruf kecil, angka, titik, - atau _.");
+      // Pertanyaan dan keputusan hanya ada di project. Balasan atas pertanyaan bukan pertanyaan baru.
+      const kind = !group ? "note" : values.kind === "decision" ? "decision" : values.kind === "question" && !reply ? "question" : "note";
       const names = f.getAll("fname");
+      if (kind !== "note" && names.length) throw new ToolError("File hanya bisa ikut di Kiriman. Pilih Kiriman, atau hapus filenya dulu.");
       const bodies = f.getAll("ftext");
       if (names.length !== bodies.length || names.length > LIMITS.items) throw new ToolError(`Maksimal ${LIMITS.items} file sekali kirim.`);
       const base = group ? { project: group.slug, ...(reply ? { reply_to: reply } : {}) } : { ...(values.to === "*" ? {} : { to: values.to }), ...(values.project ? { project: values.project } : {}), ...(reply ? { reply_to: reply } : {}) };
@@ -590,13 +603,16 @@ async function post(request, env, ctx, path, auth) {
           throw new ToolError(`${path}: ${e.message}`);
         }
       });
-      if (values.text.trim() || !docs.length) docs.unshift(parsePaste(values.text));
-      // Untuk grup, peers dikosongkan: kalau grupnya hilang di tengah jalan, kiriman gagal dan tidak jatuh ke semua koneksi.
+      if (values.text.trim() || !docs.length) {
+        if (kind === "question") docs.unshift({ question: clean(values.text).trim() });
+        else docs.unshift(kind === "decision" ? { ...decisionArgs(values.text), ...(old ? { replaces: [{ card: old.card, index: old.index }] } : {}) } : parsePaste(values.text));
+      }
+      // Untuk project, peers dikosongkan: kalau project-nya hilang di tengah jalan, kiriman gagal dan tidak jatuh ke semua koneksi.
       const sender = { ...auth, defer: (p) => ctx.waitUntil(p), ...(group ? { peers: [] } : {}) };
       let last;
       let sent = 0;
       for (const d of docs) {
-        const r = await runTool(env, sender, "handoff_post", { ...d, ...base });
+        const r = await runTool(env, sender, kind === "question" ? "ask" : "handoff_post", { ...d, ...base });
         if (r.isError) throw new ToolError(`${d.files ? `${d.files[0].path}: ` : ""}${r.text}${sent ? ` ${sent} kiriman sebelumnya sudah terkirim.` : ""}`);
         last = r.text.match(/#(\d+)/)[1];
         sent++;
@@ -605,8 +621,8 @@ async function post(request, env, ctx, path, auth) {
     } catch (e) {
       if (!(e instanceof ToolError)) throw e;
       const h = reply ? await loadCard(env, me, reply) : null;
-      const again = { values: { ...values, reply: h && !h.quarantined ? h : null }, error: e.message };
-      return group ? groupPage(env, me, group.id, again) : threadPage(env, me, values.to, again);
+      const again = { values: { ...values, replace: old, reply: h && !h.quarantined ? h : null }, error: e.message };
+      return group ? sendPage(env, me, group.id, again) : threadPage(env, me, values.to, again);
     }
   }
 
@@ -653,7 +669,7 @@ async function post(request, env, ctx, path, auth) {
       if (action === "delete") {
         await acc.deleteAccount(env, me, f.get("confirm"));
         ctx.waitUntil(revokeAllGrants(env, me));
-        return html(page("Akun dihapus", "<p>Kiriman pribadi dan catatanmu sudah dihapus. Kiriman di grup project tetap ada di arsip grupnya.</p>"));
+        return html(page("Akun dihapus", "<p>Kiriman pribadi dan catatanmu sudah dihapus. Kiriman di project tetap ada di project itu.</p>"));
       }
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;
