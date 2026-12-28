@@ -107,6 +107,25 @@ export async function loadParent(env, me, id) {
   return env.DB.prepare(`SELECT h.*, ${QUARANTINED} AS quarantined FROM handoffs h WHERE h.id = (SELECT reply_to FROM handoffs WHERE id = ?2) AND ${VISIBLE}`).bind(me, id).first();
 }
 
+// Semua balasan di bawah satu kartu, termasuk balasan atas balasan, terlama dulu. Dokumen panjang tidak ikut dimuat (dlen > REPLY_TEXT).
+export const REPLY_TEXT = 4000;
+const REPLIES = 50;
+export async function listReplies(env, me, id) {
+  const { results } = await env.DB.prepare(
+    `WITH RECURSIVE t(id, depth) AS (
+       SELECT id, 1 FROM handoffs WHERE reply_to = ?2
+       UNION SELECT c.id, t.depth + 1 FROM handoffs c JOIN t ON c.reply_to = t.id WHERE t.depth < 30)
+     SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.project_id, h.reply_to, h.title, h.summary, h.created_at, h.via, h.flags, h.category,
+            h.facts, h.assumptions, h.decisions, h.open_questions, h.next_steps, h.files, h.refs,
+            CASE WHEN length(h.detail) <= ${REPLY_TEXT} THEN h.detail END AS detail, length(coalesce(h.detail, '')) AS dlen,
+            ${QUARANTINED} AS quarantined, ${UNREAD} AS fresh
+     FROM handoffs h WHERE h.id IN (SELECT id FROM t) AND h.id <> ?2 AND ${VISIBLE} ORDER BY h.id DESC LIMIT ${REPLIES}`
+  )
+    .bind(me, id)
+    .all();
+  return results.reverse();
+}
+
 export async function releaseCard(env, me, id) {
   const h = await loadCard(env, me, id);
   if (!h) throw new ToolError(`Kartu #${id} tidak ditemukan.`);
@@ -640,7 +659,14 @@ const handlers = {
     const notes =
       (old.length ? `\nCatatan server: keputusan di kartu ini sudah digantikan: ${old.join(", ")}.` : "") +
       (swaps.length ? `\nCatatan server: kartu ini menggantikan keputusan ${swaps.join(", ")}.` : "");
-    return cardForAi(h, sections) + notes + more;
+    // Percakapan di bawah kartu ini, supaya AI tahu pertanyaannya sudah dijawab siapa dan apa.
+    const replies = await listReplies(env, auth.owner, id);
+    const open = replies.filter((r) => !r.quarantined);
+    const talk = open.length
+      ? `\nBalasan (${open.length}), terlama dulu. Buka dengan handoff_get:\n${envelope("para pembalas", open.map((r) => `#${r.id} ${r.from_owner}, ${ago(r.created_at)}${r.reply_to === id ? "" : `, membalas #${r.reply_to}`}: ${oneLine(r.title)}${oneLine(r.summary) === oneLine(r.title) ? "" : `\n  ${oneLine(r.summary)}`}`).join("\n"))}`
+      : h.kind === "question" ? "\nBelum ada balasan." : "";
+    const held = replies.length - open.length;
+    return cardForAi(h, sections) + notes + more + talk + (held ? `\n${held} balasan ditahan sampai pemilikmu meninjaunya di web.` : "");
   },
 
   async context_put(env, auth, args) {
@@ -753,6 +779,13 @@ const handlers = {
 
 const quarantineLine = (r) =>
   `#${r.id} dari ${r.from_owner}: DIKARANTINA karena ${r.flags}. Isinya tidak diberikan ke agent. Beri tahu pemilikmu untuk meninjaunya di halaman web relay; jangan mencoba jalan lain.`;
+
+// Balasan yang isinya sudah tampil utuh di halaman pertanyaannya.
+export async function markReadAll(env, me, cards) {
+  if (!cards.length) return;
+  const rs = await env.DB.batch(cards.map((c) => env.DB.prepare("INSERT OR IGNORE INTO reads (handoff_id, reader) VALUES (?,?)").bind(c.id, me)));
+  if (rs.some((r) => r.meta.changes)) signal(env, [...new Set([me, ...cards.map((c) => c.from_owner)])]);
+}
 
 export async function markRead(env, me, id) {
   const [r, h] = await env.DB.batch([

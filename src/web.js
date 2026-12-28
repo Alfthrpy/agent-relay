@@ -4,7 +4,7 @@ import { waitUntil } from "cloudflare:workers";
 import { AuthorizationError, CimdFetchError } from "@cloudflare/workers-oauth-provider";
 import { HttpError, LIMITS, NAME_RE, SETUP_CMD, SLUG, ToolError, ago, clientIp, limited, nowIso, parseJson, readLimited } from "./lib.js";
 import * as acc from "./accounts.js";
-import { cardForAi, listCards, listThread, loadCard, loadParent, markRead, markSeen, openAsks, releaseCard, runTool, seenMap } from "./tools.js";
+import { cardForAi, listCards, listReplies, listThread, loadCard, loadParent, markRead, markReadAll, markSeen, openAsks, releaseCard, REPLY_TEXT, runTool, seenMap } from "./tools.js";
 import { clean, oneLine } from "./safety.js";
 import { CSS, JS } from "./assets.js";
 import { signal } from "./signal.js";
@@ -464,15 +464,37 @@ ${h.detail ? `<section>${quoted ? "" : "<h2>Detail</h2>"}${raw ? `<div class="ra
   return { html, heads: md?.heads || [] };
 }
 
+// Percakapan di bawah satu kartu: siapa membalas, kapan, dan isinya. Dokumen panjang cukup tautannya.
+function talk(me, h, replies, { closed, frozen }) {
+  if (!replies.length && h.kind !== "question") return "";
+  const who = new Map([[h.id, h.from_owner], ...replies.map((r) => [r.id, r.from_owner])]);
+  const name = (n) => (n === me ? "Kamu" : cap(n));
+  const items = replies.map((r) => {
+    const top = `<header><strong>${name(r.from_owner)}</strong>${r.reply_to !== h.id && who.has(r.reply_to) ? `<span>membalas ${who.get(r.reply_to) === me ? "kamu" : cap(who.get(r.reply_to))}</span>` : ""}${stamp(r.created_at)}${dot(r.fresh)}`;
+    if (r.quarantined) return `<li>${top}</header><p class="held">Balasan ini ditahan. <a href="/app/card?id=${r.id}">Tinjau dulu</a></p></li>`;
+    const answer = r.from_owner === me || frozen ? "" : `<a class="link" href="/app/send?reply=${r.id}">Balas</a>`;
+    const long = r.dlen > REPLY_TEXT;
+    const file = docName(r);
+    const more = long || file ? `<p class="file">${I.file}<a href="/app/card?id=${r.id}">${file ? esc(file) : "Baca selengkapnya"}</a></p>` : "";
+    // Nomor bab milik dokumen utama, jadi tidak boleh ada dua kali di halaman.
+    return `<li>${top}${answer}</header><h3><a href="/app/card?id=${r.id}">${esc(oneLine(r.title))}</a></h3>${cardBody(r).html.replace(/ id="s\d+"/g, "")}${more}</li>`;
+  });
+  const label = h.kind === "question" ? "Percakapan" : "Balasan";
+  const done = closed ? `<p class="dim">Ditandai selesai oleh ${closed.actor === me ? "kamu" : cap(closed.actor)}, ${stamp(closed.ts)}.</p>` : "";
+  return `<section class="talk"><h2>${label}${items.length ? ` <span>${items.length}</span>` : ""}</h2>${items.length ? `<ol>${items.join("")}</ol>` : done ? "" : `<p class="dim">Belum ada yang menjawab.</p>`}${done}</section>`;
+}
+
 // peek: diambil lebih dulu oleh browser sebelum diklik, jadi belum boleh dihitung sebagai dibuka.
 async function cardPage(env, me, id, peek) {
   const real = Number.isSafeInteger(id) && id > 0;
-  const [h, data, above, readers, links] = await Promise.all([
+  const [h, data, above, readers, links, replies, closed] = await Promise.all([
     real ? loadCard(env, me, id) : null,
     chats(env, me, { opened: peek ? 0 : id }),
     real ? loadParent(env, me, id) : null,
     real ? proj.cardReaders(env, me, id) : [],
     real ? proj.decisionLinks(env, me, id) : [],
+    real ? listReplies(env, me, id) : [],
+    real ? proj.closedBy(env, me, id) : null,
   ]);
   if (!h) return app(me, "Tidak ditemukan", { data, status: 404, main: `<div class="start"><h1>Kiriman tidak ditemukan</h1><p>Mungkin sudah dihapus, atau kamu tidak lagi terhubung dengan pengirimnya.</p></div>` });
   const mine = h.from_owner === me;
@@ -489,7 +511,7 @@ async function cardPage(env, me, id, peek) {
   const back = !h.project_id ? threadUrl(to) : group ? groupUrl(group.id) : "/app";
   const head = (right) => bar(`<span class="from">${from}</span>${stamp(h.created_at)}`, right, back);
   // Jawaban menunjuk ke pertanyaannya, supaya alasan sebuah keputusan bisa ditelusuri.
-  const parent = group ? above : null;
+  const parent = !h.project_id || group ? above : null;
   const asked = parent && !parent.quarantined ? `<p class="replying">${parent.kind === "question" ? "Menjawab pertanyaan" : "Membalas kiriman"} ${parent.from_owner === me ? "kamu" : cap(parent.from_owner)}<strong><a href="/app/card?id=${parent.id}">${esc(oneLine(parent.title))}</a></strong></p>` : "";
   const seen = group ? `<section class="seenby"><h2>Dibuka oleh</h2>${readers.length ? `<ul>${readers.map((r) => `<li>${r.name === me ? "Kamu" : cap(r.name)}${r.read_at ? stamp(r.read_at) : ""}</li>`).join("")}</ul>` : "<p>Belum ada yang membuka.</p>"}</section>` : "";
   if (h.quarantined) {
@@ -501,6 +523,9 @@ async function cardPage(env, me, id, peek) {
 <h2 class="t">${esc(oneLine(h.title))}</h2>${cardBody(h, true).html}</article></div>`,
     });
   }
+  // Yang isinya tampil utuh di sini terhitung sudah dibuka.
+  if (!peek) waitUntil(markReadAll(env, me, replies.filter((r) => r.fresh && !r.quarantined && r.dlen <= REPLY_TEXT)));
+  const copy = [h, ...replies.filter((r) => !r.quarantined)].map((r) => cardForAi(r) + (r.dlen > REPLY_TEXT ? "\n(Dokumen lengkapnya ada di kartu ini di Relay.)" : "")).join("\n\n");
   const body = cardBody(h, false, new Map(links.filter((l) => l.card_id === h.id).map((l) => [l.idx, l.by_card])));
   const contents = toc(body.heads);
   const file = docName(h);
@@ -508,7 +533,7 @@ async function cardPage(env, me, id, peek) {
   return app(me, oneLine(h.title), {
     data,
     current: to,
-    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}<span>Salin<span class="desk"> untuk AI</span></span></button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${h.project_id && h.kind === "question" ? "Jawab" : "Balas"}</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card">${asked}<h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${group && h.category ? `<p class="dim">Kategori <a href="/app/archive?${esc(new URLSearchParams({ p: group.id, tab: h.kind === "question" ? "questions" : h.decisions ? "decisions" : "documents", c: h.category }))}">${esc(h.category)}</a></p>` : ""}${body.html}${verify}${seen}</article>${contents}</div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
+    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}<span>Salin<span class="desk"> untuk AI</span></span></button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${h.project_id && h.kind === "question" ? "Jawab" : "Balas"}</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card">${asked}<h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${group && h.category ? `<p class="dim">Kategori <a href="/app/archive?${esc(new URLSearchParams({ p: group.id, tab: h.kind === "question" ? "questions" : h.decisions ? "decisions" : "documents", c: h.category }))}">${esc(h.category)}</a></p>` : ""}${body.html}${verify}<div id="live" data-url="/app/card?id=${h.id}">${talk(me, h, replies, { closed, frozen: Boolean(group?.archived_at) || (h.project_id && !group) })}${seen}<pre id="raw" hidden>${esc(copy)}</pre></div></article>${contents}</div>`,
   });
 }
 

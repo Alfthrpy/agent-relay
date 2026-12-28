@@ -441,6 +441,15 @@ export async function projectArchive(env, me, id, { tab = "documents", q = "", w
 }
 
 // Siapa saja yang sudah membuka, termasuk mantan anggota: ini catatan audit.
+// Siapa yang menandai pertanyaan selesai tanpa jawaban.
+export const closedBy = (env, me, id) =>
+  env.DB.prepare(
+    `SELECT e.actor, e.ts FROM project_events e JOIN project_members m ON m.project_id = e.project_id AND m.name = ?1
+     WHERE e.card_id = ?2 AND e.action = 'question_closed' ORDER BY e.id DESC LIMIT 1`
+  )
+    .bind(me, id)
+    .first();
+
 export async function cardReaders(env, me, id) {
   const { results } = await env.DB.prepare(
     `SELECT r.reader AS name, r.read_at FROM handoffs h

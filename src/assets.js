@@ -57,6 +57,7 @@ fieldset{border:0;padding:0;margin:0 0 18px}legend{padding:0;font-weight:550}.pi
 .intro{max-width:74ch;margin:4px 0 30px;color:var(--dim);font-size:1.02rem}.intro strong{display:block;color:var(--ink);font-size:1.45rem;line-height:1.3;letter-spacing:-.015em;font-weight:680;margin-bottom:6px}
 .sh{display:flex;align-items:baseline;justify-content:space-between;gap:16px}.sh a{flex:none;font-size:.9rem;color:var(--dim);text-decoration-color:var(--line);text-underline-offset:3px}.sh a:hover{color:var(--ink)}.ic{align-self:flex-start;color:var(--dim);padding-top:3px;line-height:0}.ic svg{width:19px;height:19px}.lines li:has(.ic){gap:14px}
 .tell{background:var(--side);border:1px solid var(--line);border-radius:12px;padding:18px 20px 16px}.tell ul{list-style:none;margin:0;padding:0}.tell li{padding:10px 0;border-top:1px solid var(--line)}.tell li div{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-top:2px}.tell li span{font-weight:560;line-height:1.45;overflow-wrap:anywhere}.tell .link{min-height:28px;padding:3px 6px;margin-right:-6px;font-size:.85rem}.tell .dim{margin:0;padding-top:12px;border-top:1px solid var(--line);font-size:.87rem}.gem{padding:12px 0 14px;border-top:1px solid var(--line)}.gem button{width:100%;margin-top:8px;background:var(--bg)}.scroll>.msg{flex:none;margin:4px 8px 12px}#bar{flex:none}
+.card .talk{margin-top:30px}.talk>h2{font-size:1.1rem}.talk>h2 span{color:var(--dim);font-weight:400}.card .talk ol{list-style:none;margin:10px 0 0;padding:0}.card .talk ol>li{border:1px solid var(--line);border-radius:12px;padding:13px 18px 15px;margin:0 0 12px}.talk header{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;font-size:.92rem;color:var(--dim)}.talk header strong{color:var(--ink);font-weight:620}.talk header .link{margin-left:auto;min-height:28px;padding:3px 8px}.talk h3{font-size:1.1rem;font-weight:620;line-height:1.45;margin:3px 0 4px}.talk h3 a{color:inherit;text-decoration:none}.talk h3 a:hover{text-decoration:underline}.talk li section{margin-top:12px}.talk li h2{font-size:.94rem}.talk li .sum{font-size:1rem;margin:0}.talk .file{margin:12px 0 0}.talk .held{color:var(--warn);margin:4px 0 0}
 .card .seenby{margin-top:32px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:.9rem}.seenby h2{font-size:.9rem;font-weight:580}.card .seenby ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:2px 22px}.seenby time{margin-left:7px}.seenby p,.seenby li{margin:0}
 @media(max-width:1080px){.brief{display:block}.brief aside{margin-top:34px;max-width:620px}}@media(max-width:760px){.bar.proj,.tabs{padding-inline:16px}.bar.proj{height:52px}.proj h1{font-size:1.15rem}.tabs{gap:20px}.ws{padding:8px 4px 28px}.desk{display:none}.kinds{grid-template-columns:1fr}.sieve input[type=search]{flex-basis:100%;max-width:none}.sieve select{flex:1 1 40%;max-width:none}.sh:has(.sieve){display:block}.catform .lines li{flex-wrap:wrap}.catform .lines .body{flex:1 1 70%}.catform .lines li>input{width:calc(100% - 31px);margin-left:31px}.lines li:has(form){flex-wrap:wrap}.lines li:has(form) .body{flex:1 1 75%}.lines li:has(form) form:first-of-type{margin-left:31px}.waiting li{padding:13px 14px;gap:12px}.qa header,.qa ul,.qa .rest{padding-inline:14px}.intro strong{font-size:1.25rem}.day{display:block}.day h2{padding:14px 0 0}.lines li{gap:12px}.closed{padding-inline:16px}}
 .col,.card{width:100%;max-width:760px;padding:8px 8px 24px}.sep{margin-top:26px}.rows{list-style:none;margin:0;padding:0}.rows li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.inrow{display:flex;gap:8px;margin-top:6px}.inrow input{margin:0}.out{margin-top:24px}
@@ -551,7 +552,14 @@ export const JS = `(() => {
     b.onclick = () => Notification.requestPermission().then(on);
     on();
   };
-  document.addEventListener("visibilitychange", look);
+  // Diperbarui saat tab tidak dilihat: isinya belum dihitung dibaca, jadi dicocokkan lagi begitu dilihat.
+  let missed = false;
+  document.addEventListener("visibilitychange", () => {
+    look();
+    if (document.hidden || !missed) return;
+    missed = false;
+    refresh();
+  });
 
   // Pasang isi terbaru ke halaman yang sedang tampil tanpa mengganggu yang sedang dikerjakan.
   // same: next adalah halaman ini juga, bukan hanya sumber daftar kirinya.
@@ -593,7 +601,9 @@ export const JS = `(() => {
     const source = () => $("live")?.dataset.url || ($("first") ? "/app" : $("people") ? "/app?list" : null);
     const src = source();
     try {
-      const res = src && (await fetch(src));
+      const away = document.hidden && Boolean(src?.startsWith("/app/card"));
+      if (away) missed = true;
+      const res = src && (await fetch(src, away ? { headers: { "x-relay-peek": "1" } } : {}));
       if (res && res.redirected && new URL(res.url).pathname === "/login") location.href = "/login";
       else if (res && res.status === 404 && at === turn) wipe(), visit("/app"); // tidak lagi punya akses ke halaman ini
       else if (res && res.ok) {
