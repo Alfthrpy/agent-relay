@@ -52,12 +52,16 @@ const C = `uji-c${suffix}`;
 const tok = {};
 
 // --- daftar ---
+// Server uji memakai mode undangan. Akun pembuka dipakai untuk mengundang, lalu koneksi otomatisnya diputus.
+const HOST = process.env.RELAY_HOST_TOKEN || (await http("/signup", { body: { name: `uji-h${suffix}` } })).json?.token;
 for (const n of [A, B, C]) {
-  const r = await http("/signup", { body: { name: n } });
+  const inv = HOST ? (await http("/api/invite", { token: HOST, body: {} })).json?.code : undefined;
+  const r = await http("/signup", { body: { name: n, invite: inv } });
+  if (HOST) await http("/api/disconnect", { token: HOST, body: { name: n } });
   ok(`signup ${n}`, r.status === 201 && r.json?.token?.startsWith("relay_"), r.text);
   tok[n] = r.json?.token;
 }
-ok("nama dipakai -> 409", (await http("/signup", { body: { name: A } })).status === 409);
+ok("nama dipakai -> 409", (await http("/signup", { body: { name: A, invite: (await http("/api/invite", { token: HOST, body: {} })).json?.code } })).status === 409);
 ok("nama tidak valid -> 400", (await http("/signup", { body: { name: "Bad Name" } })).status === 400);
 ok("nama dicadangkan -> 400", (await http("/signup", { body: { name: "admin" } })).status === 400);
 ok("signup GET -> 405", (await http("/signup")).status === 405);
@@ -141,7 +145,7 @@ ok("rahasia ditolak", r.isError && /rahasia/.test(r.text), r.text);
 
 // --- context ---
 r = await tool(tok[A], "context_put", { project: "toko-app", key: "api-contract", value: "GET /produk -> [{id,nama}]", expected_version: 0 });
-ok("A simpan context", r.text === "ok api-contract v1", r.text);
+ok("A simpan context", r.text.startsWith("ok api-contract v1"), r.text);
 r = await tool(tok[A], "context_put", { project: "toko-app", key: "api-contract", value: "v2", expected_version: 0 });
 ok("konflik versi terdeteksi", r.isError && /Konflik/.test(r.text), r.text);
 r = await tool(tok[B], "context_get", { project: "toko-app" });
@@ -151,7 +155,7 @@ ok("B baca isi context A", r.text.includes("GET /produk"), r.text);
 r = await tool(tok[C], "context_get", { project: "toko-app", key: "api-contract" });
 ok("C tidak bisa baca context A", /belum ada/.test(r.text), r.text);
 r = await tool(tok[C], "context_put", { project: "toko-app", key: "api-contract", value: "punya C" });
-ok("context C terpisah dari A", r.text === "ok api-contract v1", r.text);
+ok("context C terpisah dari A", r.text.startsWith("ok api-contract v1"), r.text);
 r = await tool(tok[B], "context_get", { project: "toko-app", key: "api-contract" });
 ok("B tidak melihat context C", !r.text.includes("punya C"), r.text);
 

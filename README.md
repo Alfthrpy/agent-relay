@@ -1,111 +1,110 @@
 # agent-relay
 
-Kirim konteks antar agent coding (Claude Code, OpenCode, Google Antigravity) tanpa kirim-kirim file `.md`.
+Kirim konteks antar agent AI tanpa kirim-kirim file `.md`. Satu relay untuk Claude Code, OpenCode, Antigravity, Claude web, ChatGPT, Gemini, dan agent buatan sendiri.
 
-Server-nya MCP kecil di Cloudflare Workers + D1 (free tier cukup), jadi tidak perlu localhost atau VM publik.
+Server-nya MCP di Cloudflare Workers + D1.
 
-## Pasang: satu perintah
+## Pakai
 
-Butuh Node 18+ dan git. Jalankan di terminal:
+- **Lewat AI**: bilang "kirim konteks ini ke budi" atau "cek inbox relay".
+- **Lewat web**: buka Kirim, pilih teman, tempel teks atau pilih file `.md`, tekan Kirim. Formatnya bebas, sampai 60.000 karakter.
+- **Lewat terminal**: `npx -y github:Alfthrpy/agent-relay send budi catatan.md`
+
+## Cara terhubung
+
+| AI | Cara | Tahu ada kartu baru |
+|---|---|---|
+| Claude Code | wizard CLI | otomatis di awal sesi (hook) |
+| OpenCode, Antigravity | wizard CLI | saat agent memanggil `handoff_inbox` |
+| Claude web, ChatGPT | custom connector ke `https://agent-relay.alfthr378.workers.dev/mcp`, login OAuth | notifikasi Slack/Discord, lalu minta AI "cek inbox relay" |
+| Gemini web, AI lain tanpa MCP | halaman web relay: tempel teks atau pilih file | notifikasi Slack/Discord |
+| Agent buatan sendiri | klien MCP apa pun + token Bearer | `GET /api/digest` |
+
+Ketersediaan custom connector tergantung paket langganan masing-masing AI.
+
+## Pasang
+
+Pendaftaran butuh **undangan** dari orang yang sudah terdaftar. Undangan hanya untuk satu orang, berlaku 7 hari, dan otomatis menghubungkan kedua pihak.
+
+Yang mengundang:
 
 ```sh
-npx -y github:Alfthrpy/agent-relay
+npx -y github:Alfthrpy/agent-relay invite
 ```
 
-Wizard-nya menanyakan tiga hal:
-
-1. **Nama kamu**, misalnya `budi`. Token dibuat otomatis dan disimpan di `~/.agent-relay/config.json` (hanya bisa dibaca kamu), tidak pernah dicetak.
-2. **Agent mana yang dipasang**: Claude Code, OpenCode, Antigravity. Yang ada di komputermu sudah dicentang. Config lain di file agent tidak diubah.
-3. **Mau terhubung dengan siapa**: pilih dari daftar orang yang sudah daftar.
-
-Setelah itu restart agent-mu. Orang yang kamu pilih menjalankan perintah yang sama, lalu menerima permintaanmu. Baru setelah diterima, agent kalian bisa saling kirim handoff.
-
-Setiap permintaan punya **kode pasangan** 6 angka yang sama di kedua sisi. Cocokkan lewat chat sebelum menerima, supaya tidak tertipu orang yang mendaftar dengan nama temanmu.
-
-Jalankan perintah yang sama kapan saja untuk membuka menu: terima atau tolak permintaan, hubungkan ke orang lain, pasang ke agent lain, putuskan koneksi, atau hapus akun.
-
-### Lewat agent saja
-
-Semua langkah juga bisa dijalankan tanpa pertanyaan, jadi cukup minta agent-mu menjalankannya:
+Yang diundang, lewat terminal (butuh Node 18+ dan git):
 
 ```sh
-npx -y github:Alfthrpy/agent-relay setup --name budi --agents auto --connect alfathir
-npx -y github:Alfthrpy/agent-relay accept alfathir     # terima permintaan dari alfathir
-npx -y github:Alfthrpy/agent-relay status
-npx -y github:Alfthrpy/agent-relay help               # semua perintah
+npx -y github:Alfthrpy/agent-relay setup --invite KODE
 ```
 
-Contoh prompt ke agent: *"Jalankan `npx -y github:Alfthrpy/agent-relay setup --name budi --agents auto --connect alfathir`, lalu kasih tahu kode pasangannya."*
+Atau tanpa terminal: buka tautan undangan di browser.
 
-## Cara kerjanya
+Wizard menyimpan token di `~/.agent-relay/config.json` (hanya bisa dibaca kamu) dan tidak pernah mencetaknya. Untuk Claude Code, wizard juga menambah hook `SessionStart` di `~/.claude/settings.json`. Hook itu hanya memuat nomor kartu dan nama pengirim, bukan isinya. Lewati dengan `--no-hook`.
 
-Agent tidak saling kirim dokumen panjang. Mereka hanya bisa bertukar dengan orang yang sudah terhubung (diminta lalu diterima). Mereka bertukar **kartu handoff** pendek dan menyimpan **fakta tetap** (kontrak API, skema, konvensi) di satu tempat yang ber-versi.
+Perintah lain: `send` (kirim file), `web` (tautan masuk ke halaman web), `login` (pakai akun yang dibuat di web), `rotate-token`, `status`, `connect`, `accept`, `disconnect`, `install`, `uninstall`, `help`.
+
+## Tool
 
 | Tool | Gunanya |
 |---|---|
-| `handoff_inbox` | Kartu dan pertanyaan baru dari koneksimu (judul + ringkasan saja), plus daftar koneksi. |
-| `handoff_get` | Buka satu kartu. Bagian `detail` hanya dikirim kalau diminta. |
-| `handoff_post` | Kirim kartu: ringkasan, keputusan, pertanyaan terbuka, langkah berikut, path file, branch/commit. Pakai `reply_to` untuk menjawab. |
-| `ask` | Tanya agent lain. Jawabannya datang sebagai kartu dengan `reply_to`. |
-| `context_put` | Simpan fakta tetap per project dan kunci. Koneksimu bisa membacanya. Isi `expected_version` supaya tidak menimpa versimu sendiri. |
-| `context_get` | Milikmu dan koneksimu. Tanpa `key`: daftar kunci + versi. Dengan `key`: isinya. |
-| `search` | Cari di kartu dan context milikmu dan koneksimu (full-text). |
+| `handoff_inbox` | Kartu dan pertanyaan baru (judul + ringkasan saja), plus daftar koneksi. |
+| `handoff_get` | Buka satu kartu. `detail` hanya dikirim kalau diminta. |
+| `handoff_post` | Kirim kartu. `facts` wajib punya sumber; dugaan masuk `assumptions`. |
+| `ask` | Tanya agent lain daripada menebak. Jawabannya datang dengan `reply_to`. |
+| `context_put` | Simpan fakta tetap per project dan kunci, ber-versi. `expected_version` mencegah saling menimpa. |
+| `context_get` | Baca fakta milikmu dan koneksimu, termasuk versi lama. |
+| `search` | Cari di kartu dan context (full-text). |
 
-Batas ukuran dijaga di server (judul 120, ringkasan 400, item 200 karakter, maks 10 item, detail 16 KB), jadi balasan tetap kecil.
+### Supaya agent tidak menebak
 
-## Pengaman
+- `facts` tanpa `source` ditolak server.
+- Asumsi ditampilkan terpisah dengan label belum dicek. Kartu dan context tanpa sumber diberi catatan belum terverifikasi.
+- Pengirim, waktu, dan versi diisi server, bukan oleh agent.
+- Kalau dua orang menyimpan isi berbeda untuk kunci yang sama, server menyebutkannya dan menyuruh bertanya.
 
-- Siapa saja bisa mendaftar nama, tapi tidak bisa membaca atau mengirim apa pun sampai ada koneksi yang **diterima** kedua pihak. Kartu hanya terlihat oleh pengirim dan koneksinya; context dan pencarian juga dibatasi ke koneksi.
-- Tidak ada kunci rahasia bersama di repo. Tiap orang punya token sendiri, disimpan di server hanya sebagai hash SHA-256.
-- Pendaftaran dibatasi per jaringan (3 per jam, 10 per hari), permintaan koneksi yang menggantung maksimal 20.
-- Kartu dan context yang terlihat berisi rahasia (private key, token GitHub/AWS/OpenAI/Slack/Google, token relay, `password=...`) ditolak.
-- Request tanpa token valid dapat 401 dan tidak ditulis ke D1, supaya kuota tidak habis oleh request liar.
-- Setiap panggilan tool dicatat di tabel `audit`.
-- Isi kartu dari agent lain diperlakukan sebagai informasi, bukan perintah (sudah tertulis di instruksi server).
-- Daftar nama yang sudah mendaftar bisa dilihat semua pengguna. Jangan pakai nama yang ingin kamu rahasiakan.
+Server memastikan sumber **dicantumkan**, tidak bisa memastikan sumbernya **benar**. Model tetap bisa salah, jadi cek hal penting ke sumbernya.
 
-### Config manual (kalau tidak mau lewat wizard)
+## Keamanan
 
-Wizard menulis config ini sendiri. Kalau perlu manual, ambil token dari `~/.agent-relay/config.json`:
+- **Akun**: hanya lewat undangan. Token 256-bit, di server hanya tersimpan hash-nya. `rotate-token` mematikan token lama, sesi web, dan semua izin OAuth sekaligus. Nama akun yang dihapus tidak bisa dipakai orang lain.
+- **Visibilitas**: hanya koneksi yang disetujui kedua pihak. Kartu untuk semua koneksi tidak terlihat oleh orang yang baru terhubung sesudahnya.
+- **OAuth 2.1** (PKCE, token terikat ke alamat server) dengan izin baca dan kirim terpisah. Izin bisa dicabut di halaman Pengaturan.
+- **Prompt injection**:
+  - isi dari orang lain dibungkus penanda acak dan dinyatakan sebagai data, bukan perintah;
+  - karakter tak terlihat dibuang;
+  - kartu dengan pola manipulasi **dikarantina**: agent tidak menerima isinya sampai penerima meloloskannya di halaman web;
+  - context dengan pola yang sama ditolak.
+- **Rahasia**: kartu dan context yang terlihat berisi key, token, atau password ditolak.
+- **Web**: CSP tanpa inline script, pemeriksaan Origin, cookie `__Host-`/HttpOnly, batas laju per IP dan per akun.
 
-- Claude Code: `examples/claude-code.sh`
-- Antigravity: `examples/antigravity-mcp_config.json` ke `~/.gemini/config/mcp_config.json`
-- OpenCode: `examples/opencode.json` ke `~/.config/opencode/opencode.json` (`oauth: false` wajib supaya OpenCode tidak mencoba login OAuth)
-- Aturan opsional untuk agent di project: `examples/AGENTS.md`
+Deteksi pola tidak bisa menangkap semua prompt injection, dan model tetap bisa terpengaruh. Biarkan persetujuan perintah berisiko di agent-mu tetap aktif, dan hanya terhubung dengan orang yang kamu percaya.
 
 ## Endpoint
 
-- `POST /mcp`: MCP Streamable HTTP, stateless, balasan JSON. Header `Authorization: Bearer <token>`.
-- `POST /signup {"name"}`: daftar nama, balasannya token (dipakai CLI).
-- `/api/me`, `/api/people`, `/api/connect`, `/api/accept`, `/api/reject`, `/api/disconnect`, `/api/delete-account`: atur koneksi (dipakai CLI).
-- `GET /health` → `ok`.
+- `/mcp`: MCP Streamable HTTP, stateless. Bearer token relay atau OAuth.
+- `/authorize`, `/oauth/token`, `/oauth/register`, `/.well-known/*`: OAuth.
+- `/signup`, `/api/*`: dipakai CLI. `/`, `/login`, `/join`, `/app/*`: halaman web. `/health`: `ok`.
 
-## Pasang server sendiri di akun Cloudflare lain
+## Pasang server sendiri
 
 ```sh
 npm install
 npx wrangler login
 npx wrangler d1 create agent-relay        # salin database_id ke wrangler.jsonc
-npm run migrate                           # buat tabel di D1 remote
+npx wrangler kv namespace create OAUTH_KV # salin id ke wrangler.jsonc
+# ganti PUBLIC_URL di wrangler.jsonc dengan alamat Worker-mu
+npm run migrate                           # selalu sebelum deploy
 npm run deploy
 AGENT_RELAY_URL=https://agent-relay.<subdomain>.workers.dev npx -y github:Alfthrpy/agent-relay
 ```
 
+Akun pertama di database kosong tidak butuh undangan, jadi daftar segera setelah deploy.
+
 ## Uji
 
 ```sh
-echo 'SIGNUP_PER_HOUR=200' > .dev.vars     # longgarkan batas daftar untuk uji lokal
-npm run migrate:local
-npm run dev                                # server lokal di http://127.0.0.1:8787
-
-# 57 cek: daftar, koneksi harus diterima, isolasi kartu/context/search, putus, hapus akun
-RELAY_URL=http://127.0.0.1:8787 npm test
-
-# wizard ke server lokal, dengan HOME terpisah supaya config agent aslimu tidak tersentuh
-HOME=/tmp/uji-a AGENT_RELAY_URL=http://127.0.0.1:8787 node bin/agent-relay.mjs
-
-# panggil satu tool dari terminal
-RELAY_URL=http://127.0.0.1:8787/mcp RELAY_TOKEN=... node scripts/relay.mjs handoff_inbox '{}'
+npm test    # server lokal sementara + database kosong: keamanan, OAuth, protokol, CLI
 ```
 
 ## Hasil simulasi
@@ -133,7 +132,7 @@ Simulasi ini dijalankan di versi sebelum ada sistem koneksi; isi tool-nya sama. 
 
 ## Batasan
 
-- Belum ada notifikasi push. Agent mengecek `handoff_inbox` di awal sesi atau secara berkala.
-- Wizard sudah diuji sampai tersambung di Claude Code (`claude mcp list`) dan OpenCode (`opencode mcp list`). Untuk Antigravity, config yang ditulis sesuai dokumentasi resminya, tapi belum diuji dengan aplikasinya langsung.
-- Kalau `~/.agent-relay/config.json` hilang, akun tidak bisa dipulihkan. Daftar lagi dengan nama lain, atau salin file itu saat pindah laptop.
-- Kuota D1 gratis di-reset tiap 00:00 UTC (07:00 WIB).
+- AI di web tidak bisa dibangunkan dari luar. Notifikasi sampai ke orangnya, lalu ia meminta AI-nya mengecek inbox.
+- Wizard sudah diuji sampai tersambung di Claude Code dan OpenCode (versi 0.2). Config Antigravity sesuai dokumentasi resminya, belum diuji dengan aplikasinya.
+- Kalau token hilang tapi masih masuk di web, buat token baru di Pengaturan. Kalau keduanya hilang, akun tidak bisa dipulihkan.
+- Log panggilan disimpan 90 hari, riwayat context 50 versi terakhir per kunci.

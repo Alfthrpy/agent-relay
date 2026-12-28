@@ -178,6 +178,64 @@ function mergeJsonFile(file, key, name, value) {
   writePrivate(file, JSON.stringify(cur, null, 2) + "\n");
 }
 
+// ---------- hook awal sesi Claude Code ----------
+
+const HOOK_FILE = path.join(CONF_DIR, "hook.mjs");
+const CLAUDE_SETTINGS = path.join(HOME, ".claude", "settings.json");
+
+// Hook hanya mencetak metadata dari server (nomor kartu dan nama pengirim), tidak pernah isi kartu,
+// jadi teks orang lain tidak masuk ke sesi agent tanpa diminta.
+const HOOK_SOURCE = `import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+try {
+  const cfg = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".agent-relay", "config.json"), "utf8"));
+  const res = await fetch(cfg.server + "/api/digest", { headers: { authorization: "Bearer " + cfg.token }, signal: AbortSignal.timeout(4000) });
+  if (res.ok) {
+    const { unread } = await res.json();
+    const safe = (v) => String(v ?? "").replace(/[^a-z0-9._-]/g, "").slice(0, 64);
+    const ready = unread.filter((u) => !u.quarantined);
+    const held = unread.length - ready.length;
+    if (ready.length) {
+      const items = ready.map((u) => "#" + Number(u.id) + " dari " + safe(u.from_owner) + (u.project ? " [" + safe(u.project) + "]" : ""));
+      console.log("agent-relay: " + ready.length + " kartu belum dibaca: " + items.join(", ") + ". Pakai tool handoff_inbox kalau relevan dengan tugas pemilikmu.");
+    }
+    if (held) console.log("agent-relay: " + held + " kartu dikarantina dan menunggu ditinjau pemilikmu di halaman web relay.");
+  }
+} catch {
+  // Relay mati atau belum terpasang tidak boleh mengganggu sesi.
+}
+`;
+
+function editClaudeHook(add) {
+  let cur = {};
+  if (exists(CLAUDE_SETTINGS)) {
+    const raw = fs.readFileSync(CLAUDE_SETTINGS, "utf8");
+    if (raw.trim()) cur = JSON.parse(raw);
+  } else if (!add) return;
+  const list = Array.isArray(cur.hooks?.SessionStart) ? cur.hooks.SessionStart : [];
+  const isOurs = (h) => typeof h?.command === "string" && /[\\/]\.agent-relay[\\/]hook\.mjs/.test(h.command);
+  // Buang hanya hook milik relay; hook lain di grup yang sama tetap ada.
+  const kept = list
+    .map((g) => (g?.hooks?.some?.(isOurs) ? { ...g, hooks: g.hooks.filter((h) => !isOurs(h)) } : g))
+    .filter((g) => !Array.isArray(g?.hooks) || g.hooks.length);
+  if (add) {
+    writePrivate(HOOK_FILE, HOOK_SOURCE);
+    kept.push({ matcher: "startup|resume|clear", hooks: [{ type: "command", command: `node "${HOOK_FILE.replace(/\\/g, "/")}"`, timeout: 10 }] });
+  }
+  cur.hooks = { ...cur.hooks, SessionStart: kept };
+  if (!kept.length) delete cur.hooks.SessionStart;
+  if (!Object.keys(cur.hooks).length) delete cur.hooks;
+  writeKeepMode(CLAUDE_SETTINGS, JSON.stringify(cur, null, 2) + "\n");
+  if (!add) fs.rmSync(HOOK_FILE, { force: true });
+}
+
+function writeKeepMode(file, text) {
+  const mode = exists(file) ? fs.statSync(file).mode & 0o777 : 0o600;
+  writePrivate(file, text);
+  if (!IS_WIN) fs.chmodSync(file, mode);
+}
+
 const AGENTS = [
   {
     id: "claude",
@@ -185,6 +243,14 @@ const AGENTS = [
     detect: () => Boolean(which("claude")) || exists(path.join(HOME, ".claude.json")) || exists(path.join(HOME, ".claude")),
     install(url, token) {
       const entry = { type: "http", url, headers: { Authorization: `Bearer ${token}` } };
+      if (!args["no-hook"]) {
+        try {
+          editClaudeHook(true);
+          ok("Claude Code: pemberitahuan kartu baru di awal sesi terpasang (~/.claude/settings.json)");
+        } catch (e) {
+          warn(`Claude Code: hook awal sesi tidak dipasang (${e.message})`);
+        }
+      }
       const bin = !IS_WIN && which("claude");
       if (bin) {
         spawnSync(bin, ["mcp", "remove", SERVER_KEY, "--scope", "user"], { stdio: "ignore" });
@@ -195,6 +261,11 @@ const AGENTS = [
       return "~/.claude.json (tutup Claude Code dulu kalau sedang terbuka)";
     },
     uninstall() {
+      try {
+        editClaudeHook(false);
+      } catch (e) {
+        warn(`Claude Code: hook awal sesi tidak dicopot (${e.message})`);
+      }
       const bin = !IS_WIN && which("claude");
       if (bin && spawnSync(bin, ["mcp", "remove", SERVER_KEY, "--scope", "user"], { stdio: "ignore" }).status === 0) return;
       const f = path.join(HOME, ".claude.json");
@@ -344,12 +415,13 @@ async function setup() {
   }
   say(bold("agent-relay") + dim("  kirim konteks antar agent coding (Claude Code, OpenCode, Antigravity)"));
   say();
+  const invite = String(args.invite || (await ask("Tautan atau kode undangan dari temanmu", ""))).replace(/^.*#/, "").trim();
   say(bold("1. Nama kamu"));
   for (;;) {
     const name = String(args.name || (await ask("Nama (huruf kecil, mis. budi)", ""))).toLowerCase();
     if (!name) throw new Error("Nama belum diisi. Kalau dijalankan agent, tambahkan --name <nama>.");
     try {
-      const r = await call(null, "/signup", { name });
+      const r = await call(null, "/signup", { name, invite });
       cfg = { name: r.name, url: r.url, server: r.url.replace(/\/mcp$/, ""), token: r.token };
       saveConfig(cfg);
       ok(`Terdaftar sebagai ${bold(r.name)}. Token disimpan di ${CONF_FILE.replace(HOME, "~")} dan tidak ditampilkan.`);
@@ -365,15 +437,68 @@ async function setup() {
   installAgents(cfg, await chooseAgents());
 
   say();
-  say(bold("3. Pilih teman"));
-  const names = args.connect !== undefined ? list(args.connect) : await choosePeople(cfg);
-  if (names.length) await connectTo(cfg, names);
+  if (args.connect !== undefined) await connectTo(cfg, list(args.connect));
+  const me = await call(cfg, "/api/me");
+  if (me.connected.length) ok(`Terhubung dengan ${me.connected.map((p) => bold(p.name)).join(", ")}.`);
+  say(bold("Selesai.") + ` Coba bilang ke AI-mu: "kirim konteks ini ke ${me.connected[0]?.name || "budi"}" atau "cek inbox relay".`);
+  if (!me.connected.length) say(`Undang teman dengan ${bold(`${CMD} invite`)}.`);
+}
 
-  say();
-  say(bold("Selesai."));
-  say(`- Cocokkan kode pasangan dengan temanmu lewat chat.`);
-  say(`- Temanmu menerima dengan menjalankan ${bold(CMD)} juga.`);
-  say(`- Setelah diterima, minta agent-mu: "cek handoff_inbox" atau "kirim handoff ke <nama>".`);
+// ---------- akun ----------
+
+async function login() {
+  const token = (await ask("Tempel token relay (dari halaman web)", "")).trim();
+  if (!/^relay_\S{20,}$/.test(token)) throw new Error("Token tidak valid.");
+  const probe = { token };
+  const me = await call(probe, "/api/me");
+  const cfg = { name: me.name, url: me.url, server: me.url.replace(/\/mcp$/, ""), token };
+  saveConfig(cfg);
+  ok(`Masuk sebagai ${bold(me.name)}.`);
+  installAgents(cfg, await chooseAgents());
+}
+
+async function makeInvite(cfg) {
+  const r = await call(cfg, "/api/invite", {});
+  ok(`Undangan untuk satu orang, berlaku sampai ${r.expires_at}:`);
+  say(`  ${r.url}`);
+  say(`  atau di terminal: ${CMD} setup --invite ${r.code}`);
+  say(dim("  Kirim langsung ke orangnya. Yang memakainya otomatis terhubung denganmu."));
+}
+
+// Kirim satu file utuh: agent-relay send budi catatan.md
+async function sendFile(cfg, to, file) {
+  if (!to || !file) throw new Error(`Pakai: ${CMD} send <nama> <file.md>`);
+  const text = fs.readFileSync(file, "utf8").trim();
+  if (!text) throw new Error("File kosong.");
+  const plain = text.split("\n").map((l) => l.replace(/^[\s#>*_-]+/, "").replace(/[*_`]+/g, "").replace(/\s+/g, " ").trim()).filter((l) => /[\p{L}\p{N}]/u.test(l));
+  const short = (v, max) => (v.length > max ? v.slice(0, max - 1).trimEnd() + "…" : v);
+  const title = short(plain[0] || path.basename(file), 120);
+  const summary = short(plain.slice(1).join(" ") || title, 280);
+  const res = await fetch(cfg.url, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${cfg.token}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "handoff_post", arguments: { to, title, summary, detail: text } } }),
+  });
+  const data = await res.json().catch(() => ({}));
+  const reply = data.result?.content?.[0]?.text || data.error?.message || `Server membalas ${res.status}`;
+  if (!res.ok || !data.result || data.result.isError) throw new Error(reply);
+  ok(`${path.basename(file)} terkirim ke ${bold(to)} (${reply.match(/#\d+/)[0]}).`);
+  if (/dikarantina/.test(reply)) warn(`Ditandai mencurigakan, jadi ${to} harus meninjaunya dulu di halaman web.`);
+}
+
+async function openWeb(cfg) {
+  const r = await call(cfg, "/api/login-code", {});
+  say("Buka tautan ini di browser (sekali pakai, 5 menit). Jangan dibagikan:");
+  say(`  ${r.url}`);
+}
+
+async function rotate(cfg) {
+  if (!args.yes && !(await yesNo("Ganti token? Token lama, sesi web, dan izin aplikasi langsung mati.", false))) return;
+  const r = await call(cfg, "/api/rotate-token", {});
+  const next = { ...cfg, token: r.token };
+  saveConfig(next);
+  ok("Token diganti.");
+  installAgents(next, args.agents !== undefined ? pickAgentsFromFlag(args.agents) : AGENTS.filter((a) => a.detect()));
 }
 
 async function menu(cfg) {
@@ -387,6 +512,9 @@ async function menu(cfg) {
     say("  3) Pasang ke agent coding lagi");
     say("  4) Putuskan koneksi atau batalkan permintaan");
     say("  5) Hapus akun dan copot dari semua agent");
+    say("  6) Undang teman");
+    say("  7) Buka halaman web");
+    say("  8) Ganti token (kalau bocor)");
     say("  0) Keluar");
     const pick = await ask("Pilih", "0");
     if (pick === "1") await reviewIncoming(cfg, me);
@@ -407,6 +535,11 @@ async function menu(cfg) {
       }
     } else if (pick === "5") {
       if (await yesNo(`Hapus akun ${cfg.name} beserta semua kartunya?`, false)) return deleteAccount(cfg);
+    } else if (pick === "6") await makeInvite(cfg);
+    else if (pick === "7") await openWeb(cfg);
+    else if (pick === "8") {
+      await rotate(cfg);
+      cfg = readConfig();
     } else return;
     if (inputClosed && !lines.length) return;
   }
@@ -435,15 +568,20 @@ function help() {
   say(`${bold("agent-relay")}  kirim konteks antar agent coding
 
   ${CMD}                         wizard pertama kali, lalu menu
-  ${CMD} setup --name budi --agents auto --connect alfathir
+  ${CMD} setup --invite KODE --name budi --agents auto
                                     sama, tanpa pertanyaan (bisa dijalankan agent)
+  ${CMD} send <nama> <file.md>   kirim satu file ke teman
+  ${CMD} invite                  undang satu teman
+  ${CMD} web                     tautan masuk ke halaman web
+  ${CMD} login                   pakai akun yang dibuat lewat web
+  ${CMD} rotate-token [--yes]    ganti token kalau bocor
   ${CMD} status                  siapa saja koneksimu
   ${CMD} connect <nama>...       minta terhubung
   ${CMD} accept [nama...]        terima permintaan masuk
   ${CMD} reject <nama>           tolak permintaan
   ${CMD} disconnect <nama>       putuskan koneksi
   ${CMD} install [--agents claude,opencode,antigravity]
-                                    pasang ulang ke agent
+                                    pasang ulang ke agent (--no-hook: tanpa pemberitahuan awal sesi)
   ${CMD} uninstall [--delete-account]
                                     copot dari agent (dan hapus akun)
 
@@ -455,7 +593,12 @@ async function main() {
   const rest = args._.slice(1).map((s) => s.toLowerCase());
   if (args.help || cmd === "help") return help();
   if (!cmd || cmd === "setup") return setup();
+  if (cmd === "login") return login();
   const cfg = needConfig();
+  if (cmd === "invite") return makeInvite(cfg);
+  if (cmd === "web") return openWeb(cfg);
+  if (cmd === "send") return sendFile(cfg, rest[0], args._[2]);
+  if (cmd === "rotate-token") return rotate(cfg);
   if (cmd === "status") return printStatus(await call(cfg, "/api/me"));
   if (cmd === "connect") return connectTo(cfg, rest.length ? rest : await choosePeople(cfg));
   if (cmd === "accept") return reviewIncoming(cfg, await call(cfg, "/api/me"), rest.length ? rest : null);

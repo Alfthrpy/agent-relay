@@ -1,9 +1,18 @@
 {
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "agent-relay",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
+  // Wajib untuk OAuth CIMD: mencegah server disuruh mengambil alamat internal (SSRF).
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,
   "preview_urls": false,
+  "vars": {
+    // Alamat publik server. Token OAuth terikat ke alamat ini.
+    "PUBLIC_URL": "https://agent-relay.alfthr378.workers.dev",
+    // "invite" = daftar butuh undangan. "open" = siapa saja (hanya untuk uji lokal).
+    "SIGNUP_MODE": "invite"
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -12,5 +21,12 @@
       "migrations_dir": "migrations"
     }
   ],
-  "observability": { "enabled": true }
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "03d07e2227704c1ea174c3d74b6a8bff" }],
+  "ratelimits": [
+    { "name": "RL_AUTH", "namespace_id": "73101", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RL_OAUTH", "namespace_id": "73102", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_USER", "namespace_id": "73103", "simple": { "limit": 120, "period": 60 } }
+  ],
+  "triggers": { "crons": ["17 19 * * *"] },
+  "observability": { "enabled": true, "traces": { "enabled": true } }
 }
