@@ -260,6 +260,41 @@ ok("penutupan pertanyaan tercatat sekali", t.length === 1 && t[0].actor === an &
 const mdK = await projects.exportProject(env, bn, K);
 ok("ekspor menandai keputusan yang digantikan", mdK.includes(`Token berlaku 15 menit (digantikan #${d2})`) && mdK.includes(`menandai pertanyaan #${q2} selesai`), mdK);
 ok("ringkasan ditutup untuk orang luar", (await status(projects.projectOverview(env, dn, K))) === 404 && (await status(projects.projectBrief(env, dn, K))) === 404);
+
+// Kategori: satu per kartu, ikut ke jawaban dan pengganti, dan bisa disaring.
+const cat = async (id) => env.DB.prepare("SELECT category FROM handoffs WHERE id = ?").bind(id).first("category");
+const c1 = idOf(await tool(C, "ask", { project: "kerja", question: "Token refresh di mana?", category: "Login" }));
+const c2 = idOf(await post1(A, { reply_to: c1, title: "Di cookie", decisions: ["Refresh token di cookie"] }));
+ok("jawaban ikut kategori pertanyaan", (await cat(c1)) === "Login" && (await cat(c2)) === "Login");
+const c3 = idOf(await tool(C, "ask", { project: "kerja", question: "Bayar pakai apa?" }));
+await post1(A, { reply_to: c3, decisions: ["Bayar pakai QRIS"], category: "Pembayaran" });
+ok("pertanyaan tanpa kategori ikut jawabannya", (await cat(c3)) === "Pembayaran");
+const c4 = idOf(await post1(B, { project: "kerja", decisions: ["Refresh token di memori"], replaces: [{ card: c2, index: 0 }] }));
+ok("keputusan pengganti ikut kategori lama", (await cat(c4)) === "Login");
+await post1(B, { project: "kerja", title: "Ejaan", category: "LOGIN" });
+const cats = await projects.categoriesOf(env, bn, K);
+ok("ejaan kategori disamakan", cats.map((c) => c.name).join() === "Login,Pembayaran", cats);
+t = await projects.projectArchive(env, bn, K, { tab: "decisions", category: "login", status: "active" });
+ok("keputusan disaring kategori dan status, dengan pertanyaannya", t.items.length === 1 && t.items[0].card_id === c4 && t.items[0].replaced_by === null, t.items);
+t = await projects.projectArchive(env, bn, K, { tab: "decisions", status: "replaced", category: "Login" });
+ok("yang diganti menyebut pertanyaan yang dijawab", t.items.length === 1 && t.items[0].asked_id === c1 && t.items[0].asked_title === "Token refresh di mana?", t.items);
+t = await projects.projectArchive(env, bn, K, { tab: "decisions", q: "bayar pakai apa" });
+ok("keputusan bisa dicari lewat pertanyaannya", t.items.length === 1 && t.items[0].text === "Bayar pakai QRIS", t.items);
+ok("disaring per orang", (await projects.projectArchive(env, bn, K, { tab: "questions", who: bn })).items.every((i) => i.from_owner === bn) && (await projects.projectArchive(env, bn, K, { tab: "questions", who: cn })).items.length === 3);
+ok("tanpa kategori", (await projects.projectArchive(env, bn, K, { tab: "decisions", category: "-" })).items.every((i) => !i.category));
+r = await brief(C);
+ok("project_brief menyebut kategori dan yang dijawab", /Kategori: Login \(\d\), Pembayaran \(\d\)/.test(r.text) && r.text.includes(`[Pembayaran], menjawab #${c3}: Bayar pakai QRIS`), r.text);
+r = await tool(C, "project_categorize", { project: "kerja" });
+ok("project_categorize tanpa items: daftar", !r.isError && r.text.includes(`#${c1} [Login] pertanyaan`) && !/kelinci/.test(r.text), r.text);
+r = await tool(C, "project_categorize", { project: "kerja", items: [{ card: d1, category: "login" }, { card: g1, category: "Bocor" }, { card: priv, category: "Bocor" }] });
+ok("kartu di luar project tidak tersentuh", !r.isError && /ok 1 kartu/.test(r.text) && (await cat(d1)) === "Login" && !(await cat(g1)) && !(await cat(priv)), r.text);
+ok("orang luar ditolak", (await tool(D, "project_categorize", { project: "kerja", items: [{ card: d1, category: "X1" }] })).isError && (await status(projects.categorize(env, dn, K, [{ card: d1, category: "X1" }]))) === 404);
+ok("perubahan orang lain tidak tertimpa", (await projects.categorize(env, bn, K, [{ card: d1, category: "Lain", was: "" }])) === 0 && (await cat(d1)) === "Login");
+for (let i = 0; i < 10; i++) await post1(B, { project: "kerja", title: `Isi ${i}`, category: `Bahasan ${i}` });
+r = await post1(B, { project: "kerja", title: "Kelebihan", category: "Ketiga belas" });
+ok("maksimal 12 kategori, dengan daftar pilihannya", r.isError && /Pakai salah satu: .*Login/.test(r.text), r.text);
+ok("kategori aneh ditolak", (await post1(B, { project: "kerja", category: "x".repeat(25) })).isError && (await post1(B, { project: "kerja", category: "---" })).isError);
+
 ok("bagian arsip asing ditolak", (await status(projects.projectArchive(env, an, G, { tab: "x" }))) === 400);
 
 const md = await projects.exportProject(env, cn, G);

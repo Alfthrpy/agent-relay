@@ -26,6 +26,8 @@ export const LIMITS = {
   inviteDays: 7,
   history: 50,
   groupTitle: 60,
+  category: 24,
+  categories: 12, // per project; lebih dari ini menyaring jadi sama pusingnya dengan membaca semua
   groupMembers: 40,
   groups: 100,
 };

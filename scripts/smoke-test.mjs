@@ -74,7 +74,7 @@ const init = await rpc(tok[A], { jsonrpc: "2.0", id: 1, method: "initialize", pa
 ok("initialize", init.json?.result?.protocolVersion === "2025-06-18" && init.json?.result?.instructions);
 ok("notification -> 202", (await rpc(tok[A], { jsonrpc: "2.0", method: "notifications/initialized" })).status === 202);
 const tl = await rpc(tok[A], { jsonrpc: "2.0", id: 2, method: "tools/list" });
-ok("tools/list 8 tool", tl.json?.result?.tools?.length === 8);
+ok("tools/list 9 tool", tl.json?.result?.tools?.length === 9);
 ok("GET /mcp -> 405", (await http("/mcp", { token: tok[A] })).status === 405);
 
 // --- sebelum terhubung: tidak bisa apa-apa ---

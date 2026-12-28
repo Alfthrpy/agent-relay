@@ -14,6 +14,9 @@ export const VISIBLE = `(h.from_owner = ?1 OR ${RECEIVED})`;
 const quarantined = (h) => `(${h}.flags IS NOT NULL AND ${h}.from_owner <> ?1 AND NOT EXISTS (SELECT 1 FROM releases x WHERE x.handoff_id = ${h}.id AND x.reader = ?1))`;
 export const QUARANTINED = quarantined("h");
 
+// Kartu lain (mis. pertanyaan yang dijawab) boleh ditampilkan kalau saya boleh melihatnya dan tidak sedang ditahan.
+export const readable = (alias) => `(${VISIBLE} AND NOT ${QUARANTINED})`.replace(/\bh\./g, `${alias}.`);
+
 // Kartu project dari sebelum saya bergabung tidak dihitung baru, supaya inbox tidak dibanjiri isi lama.
 export const UNREAD = `(NOT EXISTS (SELECT 1 FROM reads ur WHERE ur.handoff_id = h.id AND ur.reader = ?1)
   AND (h.project_id IS NULL OR EXISTS (SELECT 1 FROM project_members um WHERE um.project_id = h.project_id AND um.name = ?1 AND um.joined_at <= h.created_at)))`;

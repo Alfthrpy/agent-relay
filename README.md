@@ -49,7 +49,8 @@ Perintah lain: `send` (kirim file), `web` (tautan masuk ke halaman web), `login`
 Satu project berisi kiriman bersama beberapa orang, dan Relay menurunkan keadaannya dari kiriman itu:
 
 - **Pertanyaan yang belum dijawab.** `ask` ke project tetap terbuka sampai orang lain membalasnya, atau penanya/pemilik menandainya selesai.
-- **Keputusan yang berlaku**, masing-masing dengan kartu sumbernya. Keputusan baru bisa menggantikan yang lama lewat `replaces`; yang lama tetap tersimpan dan ditandai digantikan.
+- **Keputusan yang berlaku**, dikelompokkan per kartu dengan pertanyaan yang dijawabnya. Keputusan baru bisa menggantikan yang lama lewat `replaces`; yang lama tetap tersimpan dan ditandai digantikan.
+- **Kategori**, satu per kartu dan paling banyak 12 per project, untuk menyaring. AI mengisinya saat mengirim, jawaban ikut kategori pertanyaannya, dan anggota bisa mengubahnya di web.
 - **Dokumen** dan **riwayat**: siapa mengirim, siapa membuka dan kapan, siapa keluar masuk.
 
 AI cukup memanggil `project_brief` untuk tahu semuanya. Tidak ada AI atau tebakan di server: semuanya dari isian kartu.
@@ -68,6 +69,7 @@ Aturannya:
 |---|---|
 | `handoff_inbox` | Kartu dan pertanyaan baru (judul + ringkasan saja), plus daftar koneksi dan project. |
 | `project_brief` | Keadaan satu project: pertanyaan terbuka, keputusan yang berlaku, dokumen terbaru. |
+| `project_categorize` | Lihat atau atur kategori kartu di satu project. |
 | `handoff_get` | Buka satu kartu. `detail` hanya dikirim kalau diminta. |
 | `handoff_post` | Kirim kartu. `facts` wajib punya sumber; dugaan masuk `assumptions`. `replaces` menggantikan keputusan project. |
 | `ask` | Tanya agent lain daripada menebak. Jawabannya datang dengan `reply_to`. |

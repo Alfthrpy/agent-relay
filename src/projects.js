@@ -4,7 +4,7 @@
 import { signal } from "./signal.js";
 import { HttpError, LIMITS, NAME_RE, SLUG, ToolError, ago, nowIso, parseJson, placeholders } from "./lib.js";
 import { assertNoSecrets, clean, envelope, oneLine, scan } from "./safety.js";
-import { ANSWER, CLOSED, OPENED_BY_ME, OPEN_QUESTION, QUARANTINED } from "./visibility.js";
+import { ANSWER, CLOSED, OPENED_BY_ME, OPEN_QUESTION, QUARANTINED, readable } from "./visibility.js";
 
 const PAGE = 30;
 const EXPORT_MAX = 2_000_000; // karakter
@@ -223,20 +223,93 @@ export async function closeQuestion(env, me, cardId) {
 const FILED = "(h.kind <> 'question' AND (h.detail IS NOT NULL OR h.files IS NOT NULL OR (h.kind = 'handoff' AND h.decisions IS NULL)))";
 // Satu baris per keputusan. rep = kartu penggantinya, null berarti masih berlaku.
 const DECISIONS = `handoffs h JOIN json_each(h.decisions) d LEFT JOIN decision_replacements dr ON dr.card_id = h.id AND dr.idx = d.key LEFT JOIN handoffs rep ON rep.id = dr.by_card
+  LEFT JOIN handoffs q ON q.id = h.reply_to AND ${readable("q")}
   WHERE h.project_id = ?2 AND h.decisions IS NOT NULL AND NOT ${QUARANTINED}`;
+
+// Yang dijawab kartu ini: alasan sebuah keputusan ada.
+const ASKED = "q.id AS asked_id, q.title AS asked_title, q.from_owner AS asked_by, q.kind AS asked_kind";
+// Ada satu file dokumen utuh, bukan sekadar daftar file yang dirujuk. Sama dengan docName di web.js.
+const PATH = "lower(json_extract(h.files, '$[0].path'))";
+const IS_DOC = `(json_array_length(h.files) = 1 AND json_extract(h.files, '$[0].note') IS NULL AND (${PATH} LIKE '%.md' OR ${PATH} LIKE '%.markdown' OR ${PATH} LIKE '%.txt'))`;
+
+// ---------- kategori ----------
+
+const CATEGORIES = `SELECT min(h.category) AS name, count(*) AS n FROM handoffs h WHERE h.project_id = ?2 AND h.category IS NOT NULL AND NOT ${QUARANTINED} GROUP BY h.category COLLATE NOCASE ORDER BY h.category COLLATE NOCASE`;
+// Seperti overviewRows: pemanggil wajib memastikan keanggotaan.
+export const categoriesOf = async (env, me, id) => (await env.DB.prepare(CATEGORIES).bind(me, id).all()).results;
+
+// Pakai ejaan yang sudah ada, dan batasi jumlahnya. known ikut bertambah, supaya satu permintaan berisi banyak kartu tetap terhitung.
+export function pickCategory(known, raw) {
+  if (raw != null && typeof raw !== "string") throw new ToolError("Kategori harus teks.");
+  const name = oneLine(raw || "").trim();
+  if (!name) return null;
+  if (name.length > LIMITS.category || !/[\p{L}\p{N}]/u.test(name)) throw new ToolError(`Kategori maksimal ${LIMITS.category} karakter, mis. Login atau Pembayaran.`);
+  const same = known.find((c) => c.name.toLowerCase() === name.toLowerCase());
+  if (same) return same.name;
+  if (known.length >= LIMITS.categories) throw new ToolError(`Project ini sudah punya ${LIMITS.categories} kategori. Pakai salah satu: ${known.map((c) => c.name).join(", ")}.`);
+  assertNoSecrets(name);
+  const flags = scan(name);
+  if (flags) throw new ToolError(`Kategori ditolak: isinya ${flags}.`);
+  known.push({ name, n: 0 });
+  return name;
+}
+
+// Semua kartu yang bisa diberi kategori, yang belum punya dulu.
+export async function categoryCards(env, me, id, limit = 100) {
+  const p = await getProject(env, me, id);
+  const { results } = await env.DB.prepare(
+    `SELECT h.id, h.kind, h.title, h.from_owner, h.created_at, h.files, h.decisions, h.category, length(coalesce(h.detail, '')) AS dlen
+     FROM handoffs h WHERE h.project_id = ?2 AND NOT ${QUARANTINED} ORDER BY h.category IS NOT NULL, h.id DESC LIMIT ?3`
+  )
+    .bind(me, p.id, limit)
+    .all();
+  return results;
+}
+
+// items: [{ card, category, was }]. was = kategori yang dilihat pengirim; kalau sudah diubah orang lain, tidak ditimpa.
+export async function categorize(env, me, id, items) {
+  const p = await getProject(env, me, id);
+  if (p.archived_at) throw new HttpError(409, "Project ini diarsipkan dan hanya bisa dibaca.");
+  // Kategori yang tidak lagi dipakai setelah perubahan ini tidak ikut memenuhi batas.
+  const changed = JSON.stringify(items.map((i) => i.card));
+  const { results: known } = await env.DB.prepare(
+    `SELECT min(category) AS name, count(*) AS n FROM handoffs WHERE project_id = ?1 AND category IS NOT NULL AND id NOT IN (SELECT value FROM json_each(?2)) GROUP BY category COLLATE NOCASE`
+  )
+    .bind(p.id, changed)
+    .all();
+  const rows = items.map((i) => ({ ...i, category: pickCategory(known, i.category) }));
+  if (!rows.length) return 0;
+  const data = JSON.stringify(rows.map((i) => ({ card: i.card, category: i.category, guard: i.was === undefined ? 0 : 1, was: i.was || "" })));
+  const { results } = await env.DB.prepare(
+    `UPDATE handoffs AS h SET category = json_extract(j.value, '$.category') FROM json_each(?3) j
+     WHERE h.id = json_extract(j.value, '$.card') AND h.project_id = ?2 AND NOT ${QUARANTINED}
+       AND h.category IS NOT json_extract(j.value, '$.category')
+       AND (json_extract(j.value, '$.guard') = 0 OR coalesce(h.category, '') = json_extract(j.value, '$.was')) RETURNING id`
+  )
+    .bind(me, p.id, data)
+    .all();
+  if (results.length) {
+    await env.DB.prepare(`${addEvent} VALUES (?, ?, 'categorized', ?, ?)`).bind(p.id, me, String(results.length), nowIso()).run();
+    await signal(env, names(p));
+  }
+  return results.length;
+}
+
+// ---------- keadaan sekarang ----------
 
 // Tanpa pemeriksaan anggota, supaya halaman web bisa mengambilnya bersamaan dengan daftar project.
 // Pemanggil WAJIB membuang hasilnya kalau project ini tidak ada di myProjects.
 export async function overviewRows(env, me, id) {
   const sql = (s) => env.DB.prepare(s).bind(me, id);
-  const [questions, decisions, dn, documents, fn, last] = await env.DB.batch([
+  const [questions, decisions, dn, documents, fn, last, categories] = await env.DB.batch([
     // Yang paling lama menunggu dulu.
-    sql(`SELECT h.id, h.title, h.from_owner, h.created_at FROM handoffs h WHERE h.project_id = ?2 AND ${OPEN_QUESTION} ORDER BY h.id LIMIT 50`),
-    sql(`SELECT h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.created_at, h.title AS card_title FROM ${DECISIONS} AND dr.by_card IS NULL ORDER BY h.id DESC, d.key LIMIT 10`),
+    sql(`SELECT h.id, h.title, h.from_owner, h.created_at, h.category FROM handoffs h WHERE h.project_id = ?2 AND ${OPEN_QUESTION} ORDER BY h.id LIMIT 50`),
+    sql(`SELECT h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.created_at, h.title AS card_title, h.category, ${ASKED} FROM ${DECISIONS} AND dr.by_card IS NULL ORDER BY h.id DESC, d.key LIMIT 40`),
     sql(`SELECT count(*) AS n FROM ${DECISIONS} AND dr.by_card IS NULL`),
-    sql(`SELECT h.id, h.title, h.from_owner, h.created_at, h.files, 0 AS quarantined, ${OPENED_BY_ME} AS opened FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED} ORDER BY h.id DESC LIMIT 6`),
+    sql(`SELECT h.id, h.title, h.from_owner, h.created_at, h.files, h.category, 0 AS quarantined, ${OPENED_BY_ME} AS opened FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED} ORDER BY h.id DESC LIMIT 6`),
     sql(`SELECT count(*) AS n FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED}`),
     sql("SELECT max(id) AS id FROM handoffs h WHERE h.project_id = ?2 AND h.from_owner <> ?1"),
+    sql(CATEGORIES),
   ]);
   return {
     questions: questions.results,
@@ -245,6 +318,7 @@ export async function overviewRows(env, me, id) {
     documents: documents.results,
     document_count: fn.results[0].n,
     last_id: last.results[0].id || 0,
+    categories: categories.results,
   };
 }
 
@@ -266,15 +340,17 @@ export function briefText(me, p, o) {
     return `${label} (${total}):\n${[...rows, ...more].map((r) => `- ${r}`).join("\n")}`;
   };
   const day = (r) => `${r.from_owner}, ${r.created_at.slice(0, 10)}`;
+  const cat = (r) => (r.category ? ` [${oneLine(r.category)}]` : "");
   const body = [
     `Judul: ${p.title}`,
-    section("Pertanyaan belum dijawab", o.questions.map((q) => `#${q.id} ${q.from_owner}, ${ago(q.created_at)}: ${oneLine(q.title)}`), p.question_count, "tidak ada"),
-    section("Keputusan yang berlaku", o.decisions.map((d) => `#${d.card_id} index ${d.index}, ${day(d)}: ${oneLine(d.text)}`), o.decision_count, "belum ada"),
+    ...(o.categories.length ? [`Kategori: ${o.categories.map((c) => `${oneLine(c.name)} (${c.n})`).join(", ")}`] : []),
+    section("Pertanyaan belum dijawab", o.questions.map((q) => `#${q.id} ${q.from_owner}, ${ago(q.created_at)}${cat(q)}: ${oneLine(q.title)}`), p.question_count, "tidak ada"),
+    section("Keputusan yang berlaku", o.decisions.map((d) => `#${d.card_id} index ${d.index}, ${day(d)}${cat(d)}${d.asked_id ? `, menjawab #${d.asked_id}` : ""}: ${oneLine(d.text)}`), o.decision_count, "belum ada"),
     section(
       "Dokumen terbaru",
       o.documents.map((d) => {
         const files = parseJson(d.files, []).map((f) => oneLine(f.path));
-        return `#${d.id} ${day(d)}: ${oneLine(d.title)}${files.length ? ` [${files.join(", ")}]` : ""}`;
+        return `#${d.id} ${day(d)}${cat(d)}: ${oneLine(d.title)}${files.length ? ` [${files.join(", ")}]` : ""}`;
       }),
       o.document_count,
       "belum ada"
@@ -285,12 +361,16 @@ export function briefText(me, p, o) {
 }
 
 // Periksa keputusan yang mau digantikan. Pesannya sama untuk kartu yang tidak ada dan kartu di luar project.
+// Mengembalikan kategori keputusan lama, supaya penggantinya tetap di tempat yang sama.
 export async function checkReplaces(env, me, projectId, list) {
+  let category = null;
   for (const r of list) {
-    const row = await env.DB.prepare(`SELECT dr.by_card FROM ${DECISIONS} AND h.id = ?3 AND d.key = ?4`).bind(me, projectId, r.card, r.index).first();
+    const row = await env.DB.prepare(`SELECT dr.by_card, h.category FROM ${DECISIONS} AND h.id = ?3 AND d.key = ?4`).bind(me, projectId, r.card, r.index).first();
     if (!row) throw new ToolError(`Keputusan #${r.card} index ${r.index} tidak ada di project ini. Tidak ada yang dikirim. Cek project_brief.`);
     if (row.by_card) throw new ToolError(`Keputusan #${r.card} index ${r.index} sudah digantikan #${row.by_card}. Tidak ada yang dikirim. Gantikan yang berlaku sekarang; cek project_brief.`);
+    category ??= row.category;
   }
+  return category;
 }
 
 // Hubungan keputusan pada satu kartu, untuk catatan server saat kartu dibuka.
@@ -309,56 +389,49 @@ export async function decisionLinks(env, me, cardId) {
 // Kursor riwayat: detik * 4 juta + jenis + id, supaya kejadian dan kiriman punya satu urutan angka yang tetap.
 const cursor = (ts, id, kind) => `(CAST(strftime('%s', ${ts}) AS INTEGER) * 4000000 + ${kind} * 2000000 + ${id} % 2000000)`;
 
-export async function projectArchive(env, me, id, { tab = "documents", q = "", before = null } = {}) {
-  const member = getProject(env, me, id); // jalan bersamaan dengan pencariannya
-  const text = typeof q === "string" ? oneLine(q).slice(0, 200) : "";
+// Tiap bagian: satu baris per item, dengan kolom key (urutan), who, status, dan category untuk disaring.
+// ?3 = kata yang dicari. Isi kartu karantina tidak ikut dicari.
+const has = (...cols) => `(?3 = '' OR ${cols.map((c) => `instr(lower(coalesce(${c}, '')), lower(?3)) > 0`).join(" OR ")})`;
+const ARCHIVE = {
+  documents: `SELECT h.id AS key, h.id, h.title, h.from_owner, h.from_owner AS who, h.created_at, h.files, ${QUARANTINED} AS quarantined,
+      CASE WHEN ${QUARANTINED} THEN NULL ELSE h.category END AS category, CASE WHEN ${QUARANTINED} THEN 'held' WHEN ${IS_DOC} THEN 'doc' ELSE 'note' END AS status
+    FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND (?3 = '' OR (NOT ${QUARANTINED} AND ${has("h.title", "h.files", "h.detail", "h.from_owner")}))`,
+  // key: id kartu * 100 + sisa urutan, jadi kartu terbaru dulu dan urutan di dalam kartu tetap.
+  decisions: `SELECT h.id * 100 + 99 - d.key AS key, h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.from_owner AS who, h.created_at, h.title AS card_title, h.category, ${ASKED},
+      rep.id AS rep_id, rep.from_owner AS rep_from, rep.created_at AS rep_at, CASE WHEN rep.id IS NULL THEN 'active' ELSE 'replaced' END AS status
+    FROM ${DECISIONS} AND ${has("d.value", "h.title", "h.from_owner", "q.title")}`,
+  questions: `SELECT q.id AS key, q.id, q.title, q.from_owner, q.from_owner AS who, q.created_at, q.category, CASE WHEN q.answer_id IS NOT NULL THEN 'answered' WHEN q.closed THEN 'closed' ELSE 'open' END AS status,
+      q.answer_id, a.from_owner AS answered_by, a.title AS answer_title, coalesce(json_array_length(a.decisions), 0) AS answer_decisions
+    FROM (SELECT h.*, ${ANSWER} AS answer_id, ${CLOSED} AS closed FROM handoffs h WHERE h.project_id = ?2 AND h.kind = 'question' AND NOT ${QUARANTINED}) q
+    LEFT JOIN handoffs a ON a.id = q.answer_id WHERE ${has("q.title", "q.from_owner", "q.detail", "a.title")}`,
+  activity: `SELECT * FROM (
+      SELECT ${cursor("e.ts", "e.id", 0)} AS key, e.ts AS at, e.actor, e.actor AS who, e.action, e.target, e.card_id, CASE WHEN h.id IS NULL THEN NULL WHEN ${QUARANTINED} THEN '${HELD}' ELSE h.title END AS card_title, 'event' AS status, NULL AS category
+      FROM project_events e LEFT JOIN handoffs h ON h.id = e.card_id WHERE e.project_id = ?2
+      UNION ALL
+      SELECT ${cursor("h.created_at", "h.id", 1)}, h.created_at, h.from_owner, h.from_owner, 'sent', NULL, h.id, CASE WHEN ${QUARANTINED} THEN '${HELD}' ELSE h.title END, 'sent', NULL FROM handoffs h WHERE h.project_id = ?2
+    ) WHERE ${has("actor", "target", "card_title")}`,
+};
+
+// category: nama kategori, atau "-" untuk yang belum punya.
+export async function projectArchive(env, me, id, { tab = "documents", q = "", who = "", status = "", category = "", before = null } = {}) {
+  if (!Object.hasOwn(ARCHIVE, tab)) throw new HttpError(400, "Bagian arsip tidak dikenal.");
+  const text = (v) => (typeof v === "string" ? oneLine(v).slice(0, 200) : "");
   const at = Number(before);
   const from = before != null && Number.isSafeInteger(at) && at > 0 ? at : null;
-  // Isi kartu karantina tidak ikut dicari.
-  const has = (...cols) => `(?3 = '' OR ${cols.map((c) => `instr(lower(coalesce(${c}, '')), lower(?3)) > 0`).join(" OR ")})`;
-  const run = async (sql) => (await Promise.all([env.DB.prepare(sql).bind(me, Number(id) || 0, text, from, PAGE + 1).all(), member]))[0].results;
-
-  let rows;
-  let next = (r) => r.id;
-  if (tab === "documents") {
-    rows = await run(
-      `SELECT h.id, h.title, h.from_owner, h.created_at, h.files, ${QUARANTINED} AS quarantined FROM handoffs h
-       WHERE h.project_id = ?2 AND ${FILED} AND (?4 IS NULL OR h.id < ?4)
-         AND (?3 = '' OR (NOT ${QUARANTINED} AND ${has("h.title", "h.files", "h.detail", "h.from_owner")}))
-       ORDER BY h.id DESC LIMIT ?5`
-    );
-  } else if (tab === "decisions") {
-    // Kursor: id kartu * 100 + sisa urutan, jadi kartu terbaru dulu dan urutan di dalam kartu tetap.
-    next = (r) => r.card_id * 100 + 99 - r.index;
-    rows = await run(
-      `SELECT h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.created_at, h.title AS card_title,
-              rep.id AS rep_id, rep.from_owner AS rep_from, rep.created_at AS rep_at
-       FROM ${DECISIONS} AND (?4 IS NULL OR h.id * 100 + 99 - d.key < ?4) AND ${has("d.value", "h.title", "h.from_owner")}
-       ORDER BY h.id DESC, d.key LIMIT ?5`
-    );
-    rows = rows.map(({ rep_id, rep_from, rep_at, ...r }) => ({ ...r, replaced_by: rep_id ? { card_id: rep_id, from_owner: rep_from, created_at: rep_at } : null }));
-  } else if (tab === "questions") {
-    rows = await run(
-      `SELECT q.id, q.title, q.from_owner, q.created_at, CASE WHEN q.answer_id IS NOT NULL THEN 'answered' WHEN q.closed THEN 'closed' ELSE 'open' END AS status,
-              q.answer_id, a.from_owner AS answered_by
-       FROM (SELECT h.*, ${ANSWER} AS answer_id, ${CLOSED} AS closed FROM handoffs h WHERE h.project_id = ?2 AND h.kind = 'question' AND NOT ${QUARANTINED}) q
-       LEFT JOIN handoffs a ON a.id = q.answer_id
-       WHERE (?4 IS NULL OR q.id < ?4) AND ${has("q.title", "q.from_owner", "q.detail")}
-       ORDER BY q.id DESC LIMIT ?5`
-    );
-  } else if (tab === "activity") {
-    next = (r) => r.key;
-    rows = await run(
-      `SELECT * FROM (
-         SELECT ${cursor("e.ts", "e.id", 0)} AS key, e.ts AS at, e.actor, e.action, e.target, e.card_id, CASE WHEN h.id IS NULL THEN NULL WHEN ${QUARANTINED} THEN '${HELD}' ELSE h.title END AS card_title
-         FROM project_events e LEFT JOIN handoffs h ON h.id = e.card_id WHERE e.project_id = ?2
-         UNION ALL
-         SELECT ${cursor("h.created_at", "h.id", 1)}, h.created_at, h.from_owner, 'sent', NULL, h.id, CASE WHEN ${QUARANTINED} THEN '${HELD}' ELSE h.title END FROM handoffs h WHERE h.project_id = ?2
-       ) WHERE (?4 IS NULL OR key < ?4) AND ${has("actor", "target", "card_title")} ORDER BY key DESC LIMIT ?5`
-    );
-  } else throw new HttpError(400, "Bagian arsip tidak dikenal.");
-  const items = rows.slice(0, PAGE);
-  return { items, next: rows.length > PAGE ? next(items[PAGE - 1]) : null };
+  const pid = Number(id) || 0;
+  const [{ results: rows }, people] = await Promise.all([
+    env.DB.prepare(
+      `SELECT * FROM (${ARCHIVE[tab]}) WHERE (?4 = '' OR who = ?4) AND (?5 = '' OR status = ?5) AND (?6 = '' OR (?6 = '-' AND category IS NULL) OR category = ?6 COLLATE NOCASE)
+         AND (?7 IS NULL OR key < ?7) ORDER BY key DESC LIMIT ?8`
+    )
+      .bind(me, pid, text(q), text(who), text(status), text(category), from, PAGE + 1)
+      .all(),
+    // Termasuk mantan anggota, karena kirimannya tetap ada.
+    env.DB.prepare("SELECT from_owner AS name FROM handoffs WHERE project_id = ?1 UNION SELECT name FROM project_members WHERE project_id = ?1 ORDER BY 1").bind(pid).all(),
+    getProject(env, me, id), // jalan bersamaan dengan pencariannya
+  ]);
+  const items = rows.slice(0, PAGE).map(({ who: _, rep_id, rep_from, rep_at, ...r }) => (tab === "decisions" ? { ...r, replaced_by: rep_id ? { card_id: rep_id, from_owner: rep_from, created_at: rep_at } : null } : r));
+  return { items, people: people.results.map((p) => p.name), next: rows.length > PAGE ? items[PAGE - 1].key : null };
 }
 
 // Siapa saja yang sudah membuka, termasuk mantan anggota: ini catatan audit.
@@ -384,12 +457,13 @@ const EVENT_TEXT = {
   owner_changed: (e) => `kepemilikan pindah dari ${e.actor} ke ${e.target}`,
   archived: (e) => `${e.actor} mengarsipkan project`,
   reopened: (e) => `${e.actor} membuka lagi project`,
+  categorized: (e) => `${e.actor} mengatur kategori ${e.target} kiriman`,
   question_closed: (e) => `${e.actor} menandai pertanyaan #${e.card_id} selesai`,
 };
 
 function exportCard(h, readers, replaced) {
   const kind = h.kind === "question" ? "pertanyaan" : h.kind === "answer" ? "jawaban" : "kartu";
-  const out = [`### #${h.id} ${h.quarantined ? HELD : oneLine(h.title)}`, `${h.created_at}, ${kind} dari ${h.from_owner}${h.reply_to ? `, menjawab #${h.reply_to}` : ""}`];
+  const out = [`### #${h.id} ${h.quarantined ? HELD : oneLine(h.title)}`, `${h.created_at}, ${kind} dari ${h.from_owner}${h.reply_to ? `, menjawab #${h.reply_to}` : ""}${h.category && !h.quarantined ? `, kategori ${oneLine(h.category)}` : ""}`];
   if (readers.length) out.push(`Dibuka: ${readers.map((r) => `${r.reader} (${r.read_at})`).join(", ")}`);
   if (h.quarantined) return [...out, `Isinya tidak diekspor karena ${h.flags}. Tinjau dulu di halaman web.`].join("\n\n");
   out.push(oneLine(h.summary));

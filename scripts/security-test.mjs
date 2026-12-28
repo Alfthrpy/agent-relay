@@ -300,7 +300,7 @@ for (const [label, versionNegotiation] of [["lama", undefined], ["2026-07-28", {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${rw.tok.access_token}` } } }));
     const { tools } = await client.listTools();
     const res = await client.callTool({ name: "handoff_inbox", arguments: {} });
-    ok(`klien MCP resmi (${label})`, tools.length === 8 && /Kamu:/.test(res.content[0].text));
+    ok(`klien MCP resmi (${label})`, tools.length === 9 && /Kamu:/.test(res.content[0].text));
     if (process.env.VERBOSE) console.log("  protokol:", client.getNegotiatedProtocolVersion?.());
   } catch (e) {
     ok(`klien MCP resmi (${label})`, false, e.stack);

@@ -4,7 +4,7 @@ import { signal } from "./signal.js";
 import { LIMITS, NAME_RE, SETUP_CMD, SLUG, ToolError, ago, approxTokens, nowIso, parseJson, placeholders } from "./lib.js";
 import { assertNoSecrets, clean, envelope, oneLine, scan } from "./safety.js";
 import { notify, peersOf } from "./accounts.js";
-import { checkReplaces, decisionLinks, myProjects, projectBrief } from "./projects.js";
+import { categoriesOf, categorize, categoryCards, checkReplaces, decisionLinks, myProjects, pickCategory, projectBrief } from "./projects.js";
 import { DIRECT, IN_GROUP, OPENED_BY_ME, OPEN_QUESTION, QUARANTINED, RECEIVED, UNREAD, VISIBLE } from "./visibility.js";
 
 export const INSTRUCTIONS =
@@ -160,7 +160,7 @@ export async function seenMap(env, me) {
 }
 
 // Kiriman antara saya dan satu teman, terbaru dulu. "*" berisi kiriman saya untuk semua koneksi.
-export async function listThread(env, me, peer, limit = 50) {
+export async function listThread(env, me, peer, limit = 200) {
   const { results } = await env.DB.prepare(
     `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.title, h.summary, h.created_at, h.flags, h.files, h.decisions, ${QUARANTINED} AS quarantined, ${OPENED_BY_ME} AS opened,
             EXISTS (SELECT 1 FROM handoffs an WHERE an.reply_to = h.id AND an.from_owner <> h.from_owner AND (an.from_owner = ?1 OR an.to_owner = ?1)) AS answered,
@@ -180,6 +180,8 @@ export async function listThread(env, me, peer, limit = 50) {
 const listOfStrings = (description) => ({ type: "array", items: { type: "string", maxLength: LIMITS.item }, maxItems: LIMITS.items, description });
 const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
+
+const CATEGORY = { type: "string", maxLength: LIMITS.category, description: "bahasan di project, mis. Login; pakai yang sudah ada di project_brief kalau cocok. Jawaban otomatis ikut kategori pertanyaannya" };
 
 export const TOOLS = [
   {
@@ -225,6 +227,7 @@ export const TOOLS = [
         },
         refs: { type: "object", properties: { branch: { type: "string" }, commit: { type: "string" }, pr: { type: "string" } } },
         detail: { type: "string", maxLength: LIMITS.detail, description: "opsional, markdown; tempat isi file .md utuh kalau pemilikmu minta mengirim file, dengan nama filenya di files. Hanya dibaca kalau diminta" },
+        category: CATEGORY,
         tags: listOfStrings("label"),
         reply_to: { type: "integer", description: "id kartu/pertanyaan yang dijawab; kartu project dijawab ke project itu" },
       },
@@ -251,6 +254,24 @@ export const TOOLS = [
     annotations: READ,
     description: "Keadaan satu project-mu dalam satu panggilan: anggota, pertanyaan yang belum dijawab, keputusan yang berlaku, dan dokumen terbaru, dengan id kartunya.",
     inputSchema: { type: "object", properties: { project: { type: "string" } }, required: ["project"] },
+  },
+  {
+    name: "project_categorize",
+    title: "Atur kategori project",
+    annotations: { ...WRITE, idempotentHint: true },
+    description: `Kelompokkan kartu di project-mu supaya mudah disaring. Tanpa items: daftar kartu dan kategorinya. Satu kartu satu kategori, maksimal ${LIMITS.categories} per project, jadi pakai nama bahasan yang umum. Pakai kalau pemilikmu meminta.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: { type: "string" },
+        items: {
+          type: "array",
+          maxItems: 50,
+          items: { type: "object", properties: { card: { type: "integer" }, category: { type: "string", maxLength: LIMITS.category, description: "kosong = hapus kategorinya" } }, required: ["card", "category"] },
+        },
+      },
+      required: ["project"],
+    },
   },
   {
     name: "handoff_get",
@@ -310,6 +331,7 @@ export const TOOLS = [
         to: { type: "string", description: "nama koneksi; kosong = anggota project, atau semua koneksi kalau itu bukan project-mu" },
         project: { type: "string" },
         context: { type: "string", maxLength: LIMITS.summary, description: "konteks 1-2 kalimat" },
+        category: CATEGORY,
       },
       required: ["question"],
     },
@@ -331,7 +353,7 @@ export const TOOLS = [
   },
 ];
 
-const WRITE_TOOLS = new Set(["handoff_post", "context_put", "ask"]);
+const WRITE_TOOLS = new Set(["handoff_post", "context_put", "ask", "project_categorize"]);
 export const toolsFor = (auth) => (auth.canWrite ? TOOLS : TOOLS.filter((t) => !WRITE_TOOLS.has(t.name)));
 
 // ---------- kartu ----------
@@ -345,6 +367,7 @@ const cardTexts = (c) => [
   ...(c.open_questions || []),
   ...(c.next_steps || []),
   ...(c.tags || []),
+  c.category || "",
   ...(c.files || []).flatMap((f) => [f.path, f.note || ""]),
   ...Object.values(c.refs || {}),
   c.detail || "",
@@ -368,9 +391,9 @@ async function insertCard(env, auth, c, rawArgs) {
   const last = "(SELECT max(id) FROM handoffs)";
   const batch = [
     env.DB.prepare(
-      `INSERT INTO handoffs (project_id, from_owner, project, kind, to_owner, reply_to, title, summary, detail, via, flags, created_at, ${JSON_COLS.join(", ")})
-       VALUES (?1, CASE WHEN ?1 IS NULL THEN ?2 ELSE (${sender}) END, ${placeholders(10 + JSON_COLS.length)}) RETURNING id`
-    ).bind(pid, auth.owner, c.project, c.kind, c.to, c.reply_to, c.title, c.summary, c.detail, auth.via, flags, createdAt, ...cols),
+      `INSERT INTO handoffs (project_id, from_owner, project, kind, to_owner, reply_to, title, summary, detail, via, flags, created_at, category, ${JSON_COLS.join(", ")})
+       VALUES (?1, CASE WHEN ?1 IS NULL THEN ?2 ELSE (${sender}) END, ${placeholders(11 + JSON_COLS.length)}) RETURNING id`
+    ).bind(pid, auth.owner, c.project, c.kind, c.to, c.reply_to, c.title, c.summary, c.detail, auth.via, flags, createdAt, c.category ?? null, ...cols),
     env.DB.prepare(`INSERT INTO search_idx (body, owner, to_owner, project, ref_kind, ref_id) SELECT ?, ?, ?, ?, 'handoff', CAST(${last} AS TEXT)`).bind(
       texts.join("\n"),
       auth.owner,
@@ -378,6 +401,8 @@ async function insertCard(env, auth, c, rawArgs) {
       c.project || ""
     ),
     env.DB.prepare(`INSERT INTO reads (handoff_id, reader) SELECT ${last}, ?`).bind(auth.owner),
+    // Pertanyaan dan jawabannya satu bahasan: yang belum berkategori mengikuti jawabannya.
+    ...(c.category && !flags && c.reply_to ? [env.DB.prepare("UPDATE handoffs SET category = ? WHERE id = ? AND project_id = ? AND category IS NULL").bind(c.category, c.reply_to, pid)] : []),
     ...(c.replaces || []).map((r) => env.DB.prepare(`INSERT INTO decision_replacements (card_id, idx, by_card) SELECT ?, ?, ${last}`).bind(r.card, r.index)),
   ];
   let ins;
@@ -408,6 +433,7 @@ const quarantineNote = (flags) => (flags ? `. Perhatian: dikarantina (${flags});
 
 function renderCard(h, sections) {
   const out = [`Judul: ${oneLine(h.title)}`];
+  if (h.category) out.push(`Kategori: ${oneLine(h.category)}`);
   const list = (label, s) => {
     const a = parseJson(s, []);
     if (a.length) out.push(`${label}:\n` + a.map((x) => `- ${oneLine(x)}`).join("\n"));
@@ -449,6 +475,21 @@ export function cardForAi(h, sections = SECTIONS) {
 }
 
 // ---------- implementasi ----------
+
+// Kategori hanya ada di project. Tanpa isian, jawaban dan keputusan pengganti mengikuti yang dijawab atau digantikan.
+async function setCategory(env, auth, c, args, parent = null, inherited = null) {
+  if (!c.group) return;
+  const from = parent?.project_id === c.group.id ? parent.category : null;
+  c.category = args.category ? pickCategory(await categoriesOf(env, auth.owner, c.group.id), args.category) : from || inherited;
+}
+
+async function namedProject(env, auth, args) {
+  const slug = str(args, "project", { required: true, max: LIMITS.project, pattern: SLUG });
+  const mine = await myProjects(env, auth.owner);
+  const p = mine.find((g) => g.slug === slug);
+  if (!p) throw new ToolError(`Kamu tidak ada di project '${slug}'. Project-mu: ${mine.map((g) => g.slug).join(", ") || "belum ada"}.`);
+  return p;
+}
 
 const handlers = {
   async handoff_post(env, auth, args) {
@@ -492,6 +533,7 @@ const handlers = {
     }
     c.kind = c.reply_to != null ? "answer" : "handoff";
     if (c.reply_to != null && !parent) throw new ToolError(`reply_to #${c.reply_to} tidak ditemukan.`);
+    let inherited = null;
     const replaces = arr(args, "replaces").map((r) => {
       const card = intArg(obj(r, "replaces"), "card");
       const index = intArg(r, "index", { min: 0, max: LIMITS.items - 1 });
@@ -502,8 +544,9 @@ const handlers = {
       if (!c.group) throw new ToolError("'replaces' hanya untuk kiriman ke project. Kosongkan 'to' dan isi 'project'.");
       if (!c.decisions) throw new ToolError("'replaces' butuh 'decisions' berisi keputusan penggantinya.");
       c.replaces = [...new Map(replaces.map((r) => [`${r.card}/${r.index}`, r])).values()];
-      await checkReplaces(env, auth.owner, c.group.id, c.replaces);
+      inherited = await checkReplaces(env, auth.owner, c.group.id, c.replaces);
     }
+    await setCategory(env, auth, c, args, parent, inherited);
     const { id, flags } = await insertCard(env, auth, c, args);
     const hint = c.facts || c.kind === "answer" ? "" : ". Tanpa 'facts' bersumber, penerima melihatnya sebagai belum terverifikasi";
     return `ok #${id} untuk ${label}${c.replaces ? `, menggantikan ${c.replaces.map((r) => `#${r.card} index ${r.index}`).join(", ")}` : ""}${hint}${quarantineNote(flags)}`;
@@ -524,6 +567,7 @@ const handlers = {
       group,
       reply_to: null,
     };
+    await setCategory(env, auth, c, args);
     const { id, flags } = await insertCard(env, auth, c, args);
     return `ok pertanyaan #${id} untuk ${label}; jawaban akan datang sebagai kartu dengan reply_to=${id}${quarantineNote(flags)}`;
   },
@@ -556,11 +600,26 @@ const handlers = {
   },
 
   async project_brief(env, auth, args) {
-    const slug = str(args, "project", { required: true, max: LIMITS.project, pattern: SLUG });
-    const mine = await myProjects(env, auth.owner);
-    const p = mine.find((g) => g.slug === slug);
-    if (!p) throw new ToolError(`Kamu tidak ada di project '${slug}'. Project-mu: ${mine.map((g) => g.slug).join(", ") || "belum ada"}.`);
-    return projectBrief(env, auth.owner, p.id);
+    return projectBrief(env, auth.owner, (await namedProject(env, auth, args)).id);
+  },
+
+  async project_categorize(env, auth, args) {
+    const p = await namedProject(env, auth, args);
+    if (args.items == null) {
+      const cards = await categoryCards(env, auth.owner, p.id);
+      if (!cards.length) return `Project ${p.slug} belum punya kartu.`;
+      const kind = (c) => (c.kind === "question" ? "pertanyaan" : c.decisions ? `${parseJson(c.decisions, []).length} keputusan` : c.kind === "answer" ? "jawaban" : "konteks");
+      return envelope("anggota project", cards.map((c) => `#${c.id} [${oneLine(c.category || "belum ada")}] ${kind(c)}: ${oneLine(c.title)}`).join("\n"));
+    }
+    if (p.archived_at) throw new ToolError(`Project ${p.slug} sudah diarsipkan dan hanya bisa dibaca.`);
+    if (!Array.isArray(args.items) || !args.items.length || args.items.length > 50) throw new ToolError("'items' harus berisi 1 sampai 50 kartu.");
+    const items = args.items.map((i) => {
+      const card = intArg(obj(i, "items"), "card");
+      if (card == null || typeof i.category !== "string") throw new ToolError("Tiap 'items' wajib punya card dan category.");
+      return { card, category: i.category };
+    });
+    const n = await categorize(env, auth.owner, p.id, items);
+    return `ok ${n} kartu diubah di project ${p.slug}${n < items.length ? `; ${items.length - n} sisanya sudah sesuai atau tidak ada di project ini` : ""}`;
   },
 
   async handoff_get(env, auth, args) {

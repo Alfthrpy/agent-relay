@@ -1,10 +1,10 @@
 // Halaman project: ringkasan, kiriman, arsip, dan anggota.
 
-import { HttpError, LIMITS, ToolError, parseJson } from "./lib.js";
+import { HttpError, LIMITS, NAME_RE, ToolError, parseJson } from "./lib.js";
 import * as proj from "./projects.js";
 import { clean, oneLine } from "./safety.js";
 import { esc } from "./markdown.js";
-import { I, SEC, TYPE, answerBtn, app, bar, blank, cap, cardLink, chats, composePage, face, groupUrl, line, notes, redirect, say, sect, sendUrl, sentNote, stamp, typeOf } from "./web.js";
+import { I, SEC, TYPE, answerBtn, app, bar, blank, cap, cardLink, chats, composePage, datalist, face, groupUrl, line, notes, redirect, say, sect, sendUrl, sentNote, sieve, stamp, typeOf } from "./web.js";
 
 export const pid = (v) => (/^[1-9]\d{0,11}$/.test(v || "") ? Number(v) : 0);
 const infoUrl = (id) => `/app/project?p=${id}`;
@@ -28,13 +28,38 @@ const missing = (me, data) =>
 
 // ---------- kerangka satu project ----------
 
-const LISTS = { documents: "Konteks & dokumen", activity: "Riwayat", decisions: "Semua keputusan", questions: "Semua pertanyaan" };
+const LISTS = { decisions: "Keputusan", questions: "Pertanyaan", documents: "Konteks & dokumen", activity: "Riwayat" };
+const esct = (k) => LISTS[k].replace("&", "&amp;");
 
-// Tiga tab saja. Daftar lengkap keputusan dan pertanyaan dibuka dari Ringkasan.
 function frame(g, tab, body, acts) {
   const link = (key, href, label) => `<a href="${esc(href)}"${key === tab ? ' aria-current="page"' : ""}>${label}</a>`;
-  const list = (k) => link(k, archiveUrl(g.id, { tab: k }), LISTS[k]);
-  return `<div id="bar">${bar(`<h1>${esc(g.title)}</h1><a href="${infoUrl(g.id)}" aria-label="${size(g)}, lihat anggota">${size(g)}</a>`, acts, "", "proj")}<nav class="tabs" aria-label="Isi project">${link("home", groupUrl(g.id), "Ringkasan")}${list("documents")}${list("activity")}</nav>${g.archived_at ? `<p class="closed">Project ini sudah diarsipkan, jadi hanya bisa dibaca.${g.role === "owner" ? ` <a href="${infoUrl(g.id)}">Buka lagi</a>` : ""}</p>` : ""}</div>${body}`;
+  const tabs = Object.keys(LISTS).map((k) => link(k, archiveUrl(g.id, { tab: k }), `${esct(k)}${k === "questions" && g.question_count ? `<b aria-label="${g.question_count} belum dijawab">${g.question_count}</b>` : ""}`));
+  return `<div id="bar">${bar(`<h1>${esc(g.title)}</h1><a href="${infoUrl(g.id)}" aria-label="${size(g)}, lihat anggota">${size(g)}</a>`, acts, "", "proj")}<nav class="tabs" aria-label="Isi project">${link("home", groupUrl(g.id), "Ringkasan")}${tabs.join("")}</nav>${g.archived_at ? `<p class="closed">Project ini sudah diarsipkan, jadi hanya bisa dibaca.${g.role === "owner" ? ` <a href="${infoUrl(g.id)}">Buka lagi</a>` : ""}</p>` : ""}</div>${body}`;
+}
+
+// Keputusan dikumpulkan per kartu, dengan pertanyaan yang dijawab sebagai judulnya.
+// max: hanya tampilkan sekian keputusan per kartu. right: tindakan untuk satu keputusan.
+function verdicts(items, me, { max = 99, right = () => "" } = {}) {
+  const cards = new Map();
+  for (const d of items) cards.set(d.card_id, [...(cards.get(d.card_id) || []), d]);
+  return [...cards.values()]
+    .map((ds) => {
+      const d = ds[0];
+      const who = (n) => (n === me ? "kamu" : cap(n));
+      const question = d.asked_kind === "question";
+      // Keputusan yang ditulis langsung sering berjudul sama dengan isinya; cukup tampil sekali.
+      const same = !d.asked_id && oneLine(d.text).startsWith(oneLine(d.card_title).replace(/…$/, ""));
+      const top = question ? `Menjawab pertanyaan ${who(d.asked_by)}` : d.asked_id ? `Membalas kiriman ${who(d.asked_by)}` : `Keputusan dari ${who(d.from_owner)}`;
+      const title = d.asked_id ? cardLink(d.asked_id, d.asked_title) : cardLink(d.card_id, d.card_title);
+      const foot = [d.category && esc(d.category), d.asked_id || same ? `<a href="/app/card?id=${Number(d.card_id)}">${same ? "Lihat kiriman" : `${question ? "Dijawab" : "Dibalas"} ${who(d.from_owner)}`}</a>` : "", stamp(d.created_at)].filter(Boolean).join(", ");
+      const rows = ds.slice(0, max).map((x) => {
+        const now = x.replaced_by;
+        return `<li${now ? ' class="old"' : ""}>${I.check}<span class="body"><span class="t">${esc(oneLine(x.text))}</span>${now ? `<small><a href="/app/card?id=${Number(now.card_id)}">Diganti ${who(now.from_owner)}</a>, ${stamp(now.created_at)}</small>` : ""}</span>${right(x)}</li>`;
+      });
+      const rest = ds.length - rows.length;
+      return `<article class="qa"><header><small>${top}</small>${same ? "" : `<h3>${title}</h3>`}<small>${foot}</small></header><ul>${rows.join("")}</ul>${rest ? `<a class="rest" href="/app/card?id=${Number(d.card_id)}">${rest} keputusan lagi</a>` : ""}</article>`;
+    })
+    .join("");
 }
 
 const act = (id, action, label, { cls = "quiet", ...fields } = {}) =>
@@ -53,13 +78,14 @@ export async function homeProject(env, me, id, { data, sent } = {}) {
   const open = !g.archived_at;
   const more = (tab, label) => `<a href="${esc(archiveUrl(id, { tab }))}">${label}</a>`;
   const list = (items) => `<ul class="lines">${items.join("")}</ul>`;
-  // Pertanyaan orang lain dulu, karena itu yang menunggu saya.
-  const asked = [...rows.questions.filter((q) => q.from_owner !== me), ...rows.questions.filter((q) => q.from_owner === me)];
-  const question = (q) => {
-    const mine = q.from_owner === me;
-    const right = !open ? "" : mine ? act(id, "close", "Tandai selesai", { card: q.id, cls: "link" }) : answerBtn(q.id);
-    return line("question", cardLink(q.id, q.title), `${by(q.from_owner, me)}, ${stamp(q.created_at)}${mine ? ", menunggu jawaban" : ""}`, right);
-  };
+  // Pertanyaan orang lain ditonjolkan, karena itu yang menunggu saya.
+  const theirs = rows.questions.filter((q) => q.from_owner !== me);
+  const mine = rows.questions.filter((q) => q.from_owner === me);
+  const waiting = theirs.slice(0, 3).map((q) => `<li><span class="body"><small>Menunggu jawaban, dari ${cap(q.from_owner)}, ${stamp(q.created_at)}</small><strong>${cardLink(q.id, q.title)}</strong></span>${open ? `<a class="btn" href="/app/send?reply=${Number(q.id)}">Jawab</a>` : ""}</li>`);
+  const own = mine.slice(0, 3).map((q) => line("question", cardLink(q.id, q.title), `Kamu, ${stamp(q.created_at)}`, open ? act(id, "close", "Tandai selesai", { card: q.id, cls: "link" }) : ""));
+  // Tiga kartu terbaru; sisanya di tab Keputusan.
+  const latest = new Set([...new Set(rows.decisions.map((d) => d.card_id))].slice(0, 3));
+  const decided = rows.decisions.filter((d) => latest.has(d.card_id));
   const file = (c) => {
     const type = typeOf(c);
     return line(type, cardLink(c.id, c.title), `${TYPE[type][0]} dari ${by(c.from_owner, me).replace("Kamu", "kamu")}, ${stamp(c.created_at)}`, "", { fresh: c.from_owner !== me && !c.opened });
@@ -74,15 +100,12 @@ export async function homeProject(env, me, id, { data, sent } = {}) {
     `<div class="gem"><small>Pakai Gemini?</small><button type="button" class="quiet" data-copy="brief">${I.copy}Salin ringkasan project ini</button></div>`
   );
   const body = `<div class="scroll">${sentNote(sent, esc(g.title))}<div id="live" class="ws" data-url="${groupUrl(id)}"><div class="brief"><div>
-${sect("Belum dijawab", asked.length ? list(asked.map(question)) : blank("Tidak ada pertanyaan yang menunggu."), g.question_count, more("questions", LISTS.questions))}
-${sect("Keputusan yang berlaku", rows.decisions.length ? list(rows.decisions.map((d) => line("decision", esc(oneLine(d.text)), source(d, me)))) : blank("Belum ada keputusan."), rows.decision_count, more("decisions", LISTS.decisions))}
-${sect("Konteks & dokumen terbaru", rows.documents.length ? list(rows.documents.map(file)) : blank(`Belum ada. Bilang ke AI-mu: “kirim konteks ini ke project ${slug}”.`), rows.document_count, rows.document_count > rows.documents.length ? more("documents", "Lihat semua") : "")}</div>
+${waiting.length ? `<ul class="waiting">${waiting.join("")}</ul>${theirs.length > 3 ? `<p class="under">${more("questions", `${theirs.length - 3} pertanyaan lain juga menunggu`)}</p>` : ""}` : ""}${own.length ? sect("Pertanyaanmu, menunggu jawaban", list(own), mine.length) : ""}
+${sect("Yang sudah diputuskan", decided.length ? verdicts(decided, me, { max: 3 }) : blank("Belum ada keputusan."), rows.decision_count, decided.length ? more("decisions", "Lihat semua") : "")}
+${sect("Konteks &amp; dokumen terbaru", rows.documents.length ? list(rows.documents.map(file)) : blank(`Belum ada. Bilang ke AI-mu: “kirim konteks ini ke project ${slug}”.`), rows.document_count, rows.document_count > rows.documents.length ? more("documents", "Lihat semua") : "")}</div>
 ${tell}</div><pre id="brief" hidden>${esc(brief)}</pre><i hidden data-seen="${rows.last_id}"></i></div></div>`;
   return app(me, g.title, { data, current: `p:${id}`, main: frame(g, "home", body, open ? `<a class="btn quiet" href="${sendUrl(id)}">Kirim manual</a>` : "") });
 }
-
-// Siapa, kapan, dan dari kartu mana sebuah keputusan berasal.
-const source = (d, me) => `${by(d.from_owner, me)}, ${stamp(d.created_at)}, ${oneLine(d.text).startsWith(oneLine(d.card_title).replace(/…$/, "")) ? `<a href="/app/card?id=${Number(d.card_id)}">lihat sumber</a>` : `dari ${cardLink(d.card_id, d.card_title)}`}`;
 
 // ---------- kirim manual ----------
 
@@ -101,11 +124,12 @@ export function decisionArgs(text) {
 }
 
 export async function sendPage(env, me, id, { data, values, error } = {}) {
-  data = await (data ?? chats(env, me));
+  const [loaded, categories] = await Promise.all([data ?? chats(env, me), proj.categoriesOf(env, me, id)]);
+  data = loaded;
   const g = groupOf(data, id);
   if (!g) return missing(me, data);
   if (g.archived_at) return homeProject(env, me, id, { data });
-  return composePage(me, data, { field: "p", value: id, url: sendUrl(id), back: groupUrl(id), current: `p:${id}`, label: `project ${esc(g.title)}`, kinds: ["note", "question", "decision"] }, { values, error });
+  return composePage(me, data, { field: "p", value: id, url: sendUrl(id), back: groupUrl(id), current: `p:${id}`, label: `project ${esc(g.title)}`, kinds: ["note", "question", "decision"], categories }, { values, error });
 }
 
 // ---------- buat dan kelola ----------
@@ -123,8 +147,31 @@ ${friends ? `<fieldset><legend>Siapa saja yang ikut</legend><div class="picks">$
   });
 }
 
-export async function infoPage(env, me, p, { error } = {}) {
+// Semua kartu dalam satu formulir, yang belum berkategori dulu.
+async function categoryPage(env, me, id, { error, typed } = {}) {
+  const [data, cards, cats] = await Promise.all([chats(env, me), or404(() => proj.categoryCards(env, me, id)), proj.categoriesOf(env, me, id)]);
+  const g = cards && groupOf(data, id);
+  if (!g) return missing(me, data);
+  if (g.archived_at) return homeProject(env, me, id, { data });
+  const row = (c) => {
+    const n = parseJson(c.decisions, []).length;
+    const type = n ? "decision" : typeOf(c);
+    const was = typed?.get(`w${c.id}`) ?? c.category ?? "";
+    return line(type, cardLink(c.id, c.title), `${n ? `${n} keputusan` : TYPE[type][0]} dari ${c.from_owner === me ? "kamu" : cap(c.from_owner)}`, `<input type="hidden" name="w${c.id}" value="${esc(was)}"><input name="c${c.id}" list="cats" value="${esc(typed?.get(`c${c.id}`) ?? c.category ?? "")}" maxlength="${LIMITS.category}" placeholder="Kategori" aria-label="Kategori untuk ${esc(oneLine(c.title))}" autocomplete="off">`);
+  };
+  return app(me, `Kategori ${g.title}`, {
+    data,
+    current: `p:${id}`,
+    status: error ? 400 : 200,
+    main: `${bar("<h1>Atur kategori</h1>", "", archiveUrl(id, { tab: "decisions" }))}<div class="scroll"><div class="col">${notes(error)}
+<p class="dim">Satu kiriman satu kategori, maksimal ${LIMITS.categories} per project. Berlaku untuk semua anggota.</p><div class="hand"><small>Lebih cepat, bilang ke AI-mu:</small><div><span id="say0">rapikan kategori semua kiriman di project ${esc(g.slug)} di relay</span><button type="button" class="link" data-copy="say0" aria-label="Salin kalimat ini">${I.copy}</button></div></div>
+${cards.length ? `<form method="post" action="/app/project" class="catform"><input type="hidden" name="id" value="${id}">${datalist(cats)}<ul class="lines">${cards.map(row).join("")}</ul><p class="save"><button name="do" value="categorize">Simpan</button></p></form>` : blank("Belum ada kiriman di project ini.")}</div></div>`,
+  });
+}
+
+export async function infoPage(env, me, p, { error, view } = {}) {
   if (p == null) return newPage(env, me);
+  if (view === "kategori") return categoryPage(env, me, pid(p));
   const id = pid(p);
   const data = await chats(env, me);
   const g = groupOf(data, id);
@@ -169,6 +216,21 @@ export async function postProject(env, me, f) {
     else if (action === "close") {
       await proj.closeQuestion(env, me, pid(f.get("card")));
       return redirect(f.get("from") === "questions" ? archiveUrl(id, { tab: "questions" }) : groupUrl(id));
+    } else if (action === "categorize") {
+      // Hanya yang diubah di layar pengirim. was = nilai yang ia lihat, supaya perubahan orang lain tidak tertimpa.
+      const items = [...f].flatMap(([k, v]) => {
+        const card = /^c\d+$/.test(k) ? pid(k.slice(1)) : 0;
+        const was = f.get(`w${card}`) ?? "";
+        return card && oneLine(v).trim() !== was ? [{ card, category: v, was }] : [];
+      });
+      if (items.length > 100) throw new HttpError(400, "Terlalu banyak sekaligus.");
+      try {
+        await proj.categorize(env, me, id, items);
+      } catch (e) {
+        if (e instanceof ToolError) return categoryPage(env, me, id, { error: e.message, typed: f });
+        throw e;
+      }
+      return redirect(archiveUrl(id, { tab: "decisions" }));
     } else if (action === "leave") {
       await proj.leaveProject(env, me, id);
       return redirect("/app");
@@ -241,6 +303,8 @@ function sentence(e, me) {
       return `${actor} mengarsipkan project`;
     case "reopened":
       return `${actor} membuka lagi project`;
+    case "categorized":
+      return `${actor} mengatur kategori ${Number(e.target) || "beberapa"} kiriman`;
     case "question_closed":
       return `${actor} menandai selesai ${e.card_id ? cardLink(e.card_id, e.card_title || "sebuah pertanyaan") : "sebuah pertanyaan"}`;
     default:
@@ -253,12 +317,25 @@ function fileNames(c) {
   return names.length > 3 ? `${names.slice(0, 3).join(", ")}, dan ${names.length - 3} file lain` : names.join(", ");
 }
 
+// Pilihan status tiap daftar. Keputusan yang sudah diganti disembunyikan kecuali diminta.
+const STATES = {
+  decisions: ["Masih berlaku", [["replaced", "Sudah diganti"], ["all", "Berlaku dan diganti"]]],
+  questions: ["Semua status", [["open", "Belum dijawab"], ["answered", "Sudah dijawab"], ["closed", "Ditandai selesai"]]],
+  documents: ["Semua jenis", [["doc", "Dokumen"], ["note", "Konteks"]]],
+  activity: ["Semua kejadian", [["sent", "Kiriman"], ["event", "Anggota dan project"]]],
+};
+
 export async function archivePage(env, me, q, zone) {
   const id = pid(q.get("p"));
   const tab = Object.hasOwn(LISTS, q.get("tab") || "") ? q.get("tab") : "documents";
   const query = oneLine(q.get("q") || "").slice(0, 100);
+  const s = STATES[tab][1].some(([v]) => v === q.get("s")) ? q.get("s") : "";
+  const who = NAME_RE.test(q.get("w") || "") ? q.get("w") : "";
+  const category = oneLine(q.get("c") || "").slice(0, LIMITS.category);
   const before = /^\d{1,15}$/.test(q.get("before") || "") ? Number(q.get("before")) : null;
-  const [data, found] = await Promise.all([chats(env, me), or404(() => proj.projectArchive(env, me, id, { tab, q: query, before }))]);
+  const status = s === "all" ? "" : s || (tab === "decisions" ? "active" : "");
+  const here = { tab, q: query, c: category, s, w: who };
+  const [data, found, cats] = await Promise.all([chats(env, me), or404(() => proj.projectArchive(env, me, id, { tab, q: query, who, status, category, before })), tab === "activity" ? [] : proj.categoriesOf(env, me, id)]);
   const g = found && groupOf(data, id);
   if (!g) return missing(me, data);
   const { items, next } = found;
@@ -267,23 +344,15 @@ export async function archivePage(env, me, q, zone) {
   const row = {
     documents: (c) => {
       const held = c.quarantined && c.from_owner !== me;
-      return line(typeOf(c), cardLink(c.id, c.title, held), `${by(c.from_owner, me)}, ${stamp(c.created_at)}${!held && fileNames(c) ? `, ${esc(fileNames(c))}` : ""}`);
-    },
-    decisions: (d) => {
-      const now = d.replaced_by;
-      return line(
-        "decision",
-        esc(oneLine(d.text)),
-        `${source(d, me)}${now ? `. <a href="/app/card?id=${Number(now.card_id)}">Diganti ${now.from_owner === me ? "olehmu" : `oleh ${cap(now.from_owner)}`}</a> ${stamp(now.created_at)}` : ""}`,
-        now || !open ? "" : `<a class="link" href="/app/send?replace=${Number(d.card_id)}.${Number(d.index)}">Ganti</a>`,
-        { cls: now ? "old" : "" }
-      );
+      return line(typeOf(c), cardLink(c.id, c.title, held), `${by(c.from_owner, me)}, ${stamp(c.created_at)}${c.category ? `, ${esc(c.category)}` : ""}${!held && fileNames(c) ? `, ${esc(fileNames(c))}` : ""}`);
     },
     questions: (c) => {
       const mine = c.from_owner === me;
-      const state = c.status === "answered" ? `<a href="/app/card?id=${Number(c.answer_id)}">Dijawab ${c.answered_by === me ? "olehmu" : `oleh ${cap(c.answered_by || "seseorang")}`}</a>` : c.status === "closed" ? "Ditandai selesai" : "Belum dijawab";
-      const right = c.status !== "open" || !open ? "" : `${mine || g.role === "owner" ? act(id, "close", "Tandai selesai", { card: c.id, from: "questions", cls: "link" }) : ""}${mine ? "" : answerBtn(c.id)}`;
-      return line("question", cardLink(c.id, c.title), `${by(c.from_owner, me)}, ${stamp(c.created_at)}. ${state}`, right);
+      const n = c.answer_decisions;
+      const small = `${c.status === "open" && mine ? "Belum dijawab. " : ""}${by(c.from_owner, me)}, ${stamp(c.created_at)}${c.category ? `, ${esc(c.category)}` : ""}${c.status === "closed" ? ". Ditandai selesai" : ""}`;
+      const reply = c.status === "answered" ? `<small class="reply">${I.reply}<span>${c.answered_by === me ? "Jawabanmu" : `Jawaban ${cap(c.answered_by || "seseorang")}`}${n ? `, ${n} keputusan` : ""}<strong>${cardLink(c.answer_id, c.answer_title)}</strong></span></small>` : "";
+      const right = c.status !== "open" ? "" : !open ? '<span class="wait">Belum dijawab</span>' : `${mine || g.role === "owner" ? act(id, "close", "Tandai selesai", { card: c.id, from: "questions", cls: "link" }) : ""}${mine ? "" : answerBtn(c.id)}`;
+      return line("question", cardLink(c.id, c.title), small, right, { after: reply });
     },
     activity: (e) => `<li><span class="body"><span class="t">${sentence(e, me)}</span></span><time class="at" data-hour datetime="${esc(e.at)}">${cal.hour(e.at)}</time></li>`,
   }[tab];
@@ -298,12 +367,22 @@ export async function archivePage(env, me, q, zone) {
       list += row(it);
     }
     if (day) list += "</ul></section>";
-  } else if (items.length) list = `<ul class="lines">${items.map(row).join("")}</ul>`;
-  const none = query ? `Tidak ada yang cocok dengan “${esc(query)}”.` : before ? "Tidak ada yang lebih lama." : NONE[tab];
-  const pages = [before != null && `<a href="${esc(archiveUrl(id, { tab, q: query }))}">Terbaru</a>`, next != null && `<a href="${esc(archiveUrl(id, { tab, q: query, before: next }))}">Lebih lama</a>`].filter(Boolean);
-  const body = `<div class="scroll"><div class="ws">${tab === "decisions" || tab === "questions" ? `<h2>${LISTS[tab]}</h2>` : ""}<form action="/app/archive" class="inrow" role="search"><input type="hidden" name="p" value="${id}"><input type="hidden" name="tab" value="${tab}"><input type="search" name="q" value="${esc(query)}" maxlength="100" placeholder="Cari di ${tab === "documents" ? "konteks &amp; dokumen" : tab === "activity" ? "riwayat" : tab === "decisions" ? "keputusan" : "pertanyaan"}" aria-label="Cari di ${tab === "documents" ? "konteks &amp; dokumen" : tab === "activity" ? "riwayat" : tab === "decisions" ? "keputusan" : "pertanyaan"}" autocomplete="off"><button class="quiet">Cari</button></form>
-<div id="live" data-url="${esc(archiveUrl(id, { tab, q: query, before }))}">${list || `<p class="blank">${none}</p>`}${pages.length ? `<p class="older">${pages.join("")}</p>` : ""}</div></div></div>`;
-  return app(me, `${LISTS[tab]} ${g.title}`, { data, current: `p:${id}`, main: frame(g, tab === "decisions" || tab === "questions" ? "home" : tab, body, `<a class="link" href="/app/export?p=${id}" download>Unduh semua</a>`) });
+  } else if (tab === "decisions") list = verdicts(items, me, { right: (d) => (d.replaced_by || !open ? "" : `<a class="link" href="/app/send?replace=${Number(d.card_id)}.${Number(d.index)}">Ganti</a>`) });
+  else if (items.length) list = `<ul class="lines">${items.map(row).join("")}</ul>`;
+  const sifted = query || who || category || s;
+  const none = before ? "Tidak ada yang lebih lama." : sifted ? `Tidak ada yang cocok. <a href="${esc(archiveUrl(id, { tab }))}">Hapus penyaring</a>` : NONE[tab];
+  const pages = [before != null && `<a href="${esc(archiveUrl(id, here))}">Terbaru</a>`, next != null && `<a href="${esc(archiveUrl(id, { ...here, before: next }))}">Lebih lama</a>`].filter(Boolean);
+  const names = found.people.map((n) => [n, n === me ? "Kamu" : n.charAt(0).toUpperCase() + n.slice(1)]);
+  const selects = [
+    ...(tab === "activity" ? [] : [["c", "Semua kategori", category, cats.length ? [...cats.map((c) => [c.name, c.name]), ["-", "Tanpa kategori"]] : []]]),
+    ["s", STATES[tab][0], s, STATES[tab][1]],
+    ["w", "Semua orang", who, names.length > 1 ? names : []],
+  ];
+  const what = { documents: "Cari isi atau nama file", decisions: "Cari keputusan atau pertanyaannya", questions: "Cari pertanyaan atau jawabannya", activity: "Cari di riwayat" }[tab];
+  const sort = open && tab !== "activity" ? `<a class="link" href="${infoUrl(id)}&v=kategori">Atur kategori</a>` : "";
+  const body = `<div class="scroll"><div class="ws">${sieve("/app/archive", { p: id, tab }, { q: query, what, selects }, sort)}
+<div id="live" data-url="${esc(archiveUrl(id, { ...here, before }))}">${list || blank(none)}${pages.length ? `<p class="older">${pages.join("")}</p>` : ""}</div></div></div>`;
+  return app(me, `${LISTS[tab]} ${g.title}`, { data, current: `p:${id}`, main: frame(g, tab, body, `<a class="link" href="/app/export?p=${id}" download>Unduh semua</a>`) });
 }
 
 export async function exportPage(env, me, p) {

@@ -87,11 +87,23 @@ export const HELD = "Ditahan, perlu kamu tinjau";
 export const TYPE = { note: ["Konteks", I.note], doc: ["Dokumen", I.file], decision: ["Keputusan", I.decide], question: ["Pertanyaan", I.ask], answer: ["Jawaban", I.reply] };
 export const typeOf = (c) => (c.kind === "question" || c.kind === "answer" ? c.kind : docName(c) ? "doc" : c.decisions && !c.dlen && !c.detail ? "decision" : "note");
 // Satu baris daftar: gambar jenisnya, judul, keterangan kecil, dan paling banyak satu tindakan di kanan.
-export const line = (type, title, small, right = "", { fresh, cls = "" } = {}) =>
-  `<li${cls && ` class="${cls}"`}><span class="ic" title="${TYPE[type][0]}">${TYPE[type][1]}</span><span class="body"><span class="t">${title}${fresh ? '<i class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></i>' : ""}</span><small>${small}</small></span>${right}</li>`;
+export const line = (type, title, small, right = "", { fresh, cls = "", after = "" } = {}) =>
+  `<li${cls && ` class="${cls}"`}><span class="ic" title="${TYPE[type][0]}">${TYPE[type][1]}</span><span class="body"><span class="t">${title}${fresh ? '<i class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></i>' : ""}</span><small>${small}</small>${after}</span>${right}</li>`;
 export const cardLink = (id, title, held) => `<a href="/app/card?id=${Number(id)}">${held ? HELD : esc(oneLine(title))}</a>`;
 export const answerBtn = (id) => `<a class="btn quiet" href="/app/send?reply=${Number(id)}">Jawab</a>`;
 export const sect = (label, body, n = 0, more = "") => `<section><div class="sh"><h2>${label}${n ? `<span>${n}</span>` : ""}</h2>${more}</div>${body}</section>`;
+// Satu bentuk penyaring untuk semua daftar: kotak cari dan pilihan. Berubah langsung saat dipakai; tombolnya untuk tanpa skrip.
+export const sieve = (action, hidden, { q, what, selects = [] }, extra = "") => {
+  const pick = ([name, label, value, options]) =>
+    options.length ? `<select name="${name}" aria-label="${label}"${value ? ' class="on"' : ""}><option value="">${label}</option>${options.map(([v, text]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>` : "";
+  return `<form action="${action}" class="sieve" role="search">${Object.entries(hidden).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("")}${q == null ? "" : `<input type="search" name="q" value="${esc(q)}" maxlength="100" placeholder="${what}" aria-label="${what}" autocomplete="off">`}${selects.map(pick).join("")}<noscript><button class="quiet">Terapkan</button></noscript>${extra}</form>`;
+};
+const TYPES = [["note", "Konteks"], ["doc", "Dokumen"], ["decision", "Keputusan"], ["question", "Pertanyaan"], ["answer", "Jawaban"]];
+const typeParam = (q) => (Object.hasOwn(TYPE, q?.get("k") || "") ? q.get("k") : "");
+const withQuery = (url, o) => {
+  const u = new URLSearchParams(Object.entries(o).filter(([, v]) => v));
+  return u.size ? `${url}${url.includes("?") ? "&" : "?"}${u}` : url;
+};
 export const blank = (text) => `<p class="blank">${text}</p>`;
 // Contoh kalimat untuk AI. Inilah cara utama memakai relay; halaman web hanya untuk memantau.
 export const say = (lines, foot = "") => `<aside class="tell"><h2>Bilang ke AI-mu</h2><ul>${lines.map(([label, text], i) => `<li><small>${label}</small><div><span id="say${i}">${esc(text)}</span><button type="button" class="link" data-copy="say${i}" aria-label="Salin kalimat ini">${I.copy}</button></div></li>`).join("")}</ul>${foot}<p class="dim">AI-mu belum terhubung? <a href="/app/settings">Hubungkan dulu</a>, cukup sekali.</p></aside>`;
@@ -276,7 +288,9 @@ export function parsePaste(text) {
 
 const KINDS = { note: ["Konteks atau dokumen", "Teks atau file .md untuk dibaca AI mereka."], question: ["Pertanyaan", "Tetap terlihat sampai ada yang menjawab."], decision: ["Keputusan", "Satu baris, satu keputusan. Dipegang semua orang dan AI-nya."] };
 
-// to: { field, value, url, back, label, kinds } menentukan tujuan, orang (to) atau project (p).
+export const datalist = (cats) => `<datalist id="cats">${cats.map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist>`;
+
+// to: { field, value, url, back, label, kinds, categories } menentukan tujuan, orang (to) atau project (p).
 export function composePage(me, data, to, { values = {}, error } = {}) {
   const { reply, replace } = values;
   const kinds = to.kinds.filter((k) => !(reply && k === "question") && !(replace && k !== "decision"));
@@ -294,7 +308,7 @@ export function composePage(me, data, to, { values = {}, error } = {}) {
 ${notes(error)}<p class="dest">Ke <strong>${to.label}</strong></p>${about}${pick}
 <div class="box"><ul id="files" hidden></ul><textarea id="text" name="text" rows="8" required aria-label="Isi kiriman" placeholder="${hint}">${esc(values.text)}</textarea>
 <div class="tools"><label class="filebtn" hidden>${I.file}Pilih file .md<input type="file" id="file" multiple accept=".md,.markdown,.txt,text/plain,text/markdown"></label><span id="count" aria-live="polite" data-max="${LIMITS.detail}"></span></div></div>
-<button class="go">Kirim</button>${reply || replace ? "" : gemini}</form></div>`,
+${to.categories ? `<label class="catin">Kategori <span class="dim">(opsional)</span><input name="category" list="cats" value="${esc(values.category ?? reply?.category ?? replace?.category ?? "")}" maxlength="${LIMITS.category}" placeholder="mis. Login" autocomplete="off"></label>${datalist(to.categories)}` : ""}<button class="go">Kirim</button>${reply || replace ? "" : gemini}</form></div>`,
   });
 }
 
@@ -311,7 +325,7 @@ async function writePage(env, me, to, { data, values, error } = {}) {
 // ---------- satu teman ----------
 
 // Semua yang pernah dipindahkan antara saya dan teman ini, terbaru dulu.
-async function threadPage(env, me, to, { sent, data } = {}) {
+async function threadPage(env, me, to, { sent, data, q } = {}) {
   const [loaded, cards] = await Promise.all([data ?? chats(env, me), listThread(env, me, to)]);
   data = loaded;
   if (!data.rows.some((c) => c.name === to)) return unknownPerson(me, data);
@@ -326,15 +340,20 @@ async function threadPage(env, me, to, { sent, data } = {}) {
     const right = c.kind !== "question" || c.answered ? state : mine ? `<span class="wait">Menunggu jawaban</span>${state}` : answerBtn(c.id);
     return line(type, cardLink(c.id, c.title), `${TYPE[type][0]} dari ${mine ? "kamu" : cap(c.from_owner)}, ${stamp(c.created_at)}${c.kind === "question" && c.answered ? ", sudah dijawab" : ""}`, right, { fresh: !mine && !c.opened });
   };
+  const f = { k: typeParam(q), w: ["me", "them"].includes(q?.get("w")) ? q.get("w") : "", q: oneLine(q?.get("q") || "").slice(0, 100) };
+  const hit = (c) =>
+    (!f.w || (c.from_owner === me) === (f.w === "me")) && (!(f.k || f.q) || !c.quarantined) && (!f.k || typeOf(c) === f.k) && (!f.q || `${c.title}\n${c.summary}\n${c.files || ""}`.toLowerCase().includes(f.q.toLowerCase()));
+  const some = cards.filter(hit);
   const last = Math.max(0, ...cards.filter((c) => c.from_owner !== me).map((c) => c.id));
-  const list = cards.length ? `<ul class="lines">${cards.map(row).join("")}</ul>` : blank(all ? "Belum ada. Yang kamu kirim ke sini sampai ke semua temanmu." : `Belum ada yang dipindahkan antara kamu dan ${name}. Mulai dengan salah satu kalimat untuk AI-mu.`);
+  const filter = cards.length ? sieve("/app", { t: to }, { q: f.q, what: "Cari kiriman", selects: [["k", "Semua jenis", f.k, TYPES], ...(all ? [] : [["w", "Dari siapa saja", f.w, [["them", `Dari ${to}`], ["me", "Dari kamu"]]]])] }) : "";
+  const list = some.length ? `<ul class="lines">${some.map(row).join("")}</ul>` : blank(cards.length ? "Tidak ada yang cocok." : all ? "Belum ada. Yang kamu kirim ke sini sampai ke semua temanmu." : `Belum ada yang dipindahkan antara kamu dan ${name}. Mulai dengan salah satu kalimat untuk AI-mu.`);
   const tell = all
     ? [["Kirim", "kirim konteks ini ke semua temanku lewat relay"]]
     : [["Kirim konteks atau dokumen", `kirim konteks ini ke ${to} lewat relay`], ["Baca kiriman", `cek kiriman dari ${to} di relay`], ["Tanya", `tanyakan ke ${to} lewat relay: `]];
   return app(me, (all ? "Semua teman" : name).replace(/&#\d+;/g, ""), {
     data,
     current: to,
-    main: `${bar(`${face(to)}<h1>${all ? "Semua teman" : name}</h1>`, `${menu}<a class="btn quiet" href="${esc(writeUrl(to))}">Kirim manual</a>`)}<div class="scroll">${sentNote(sent, name)}<div id="live" class="ws" data-url="${esc(threadUrl(to))}"><div class="brief"><div>${sect("Kiriman", list)}</div>${say(tell)}</div><i hidden data-seen="${last}"></i></div></div>`,
+    main: `${bar(`${face(to)}<h1>${all ? "Semua teman" : name}</h1>`, `${menu}<a class="btn quiet" href="${esc(writeUrl(to))}">Kirim manual</a>`)}<div class="scroll">${sentNote(sent, name)}<div class="ws"><div class="brief"><div>${filter}<div id="live" data-url="${esc(withQuery(threadUrl(to), f))}">${list}<i hidden data-seen="${last}"></i></div></div>${say(tell)}</div></div></div>`,
   });
 }
 
@@ -347,7 +366,7 @@ async function homePage(env, me, q) {
   if (p != null) return q.get("v") === "kiriman" ? sendPage(env, me, pid(p), { data: loading }) : homeProject(env, me, pid(p), { data: loading });
   if (t != null) {
     const to = t === "*" || NAME_RE.test(t) ? t : "";
-    return q.get("v") === "kirim" ? writePage(env, me, to, { data: loading }) : threadPage(env, me, to, { data: loading });
+    return q.get("v") === "kirim" ? writePage(env, me, to, { data: loading }) : threadPage(env, me, to, { data: loading, q });
   }
   const [data, asks] = await Promise.all([loading, openAsks(env, me)]);
   const focus = q.has("list") ? "list" : "main";
@@ -362,7 +381,13 @@ async function homePage(env, me, q) {
     ...asks.map((c) => line("question", cardLink(c.id, c.title), `Pertanyaan ${place(c)}`, answerBtn(c.id))),
   ];
   const waiting = new Set(asks.map((c) => c.id));
-  const news = data.got.filter((c) => !c.quarantined && !waiting.has(c.id)).slice(0, 8);
+  const arrived = data.got.filter((c) => !c.quarantined && !waiting.has(c.id));
+  const from = (c) => (c.project_id ? `p:${c.project_id}` : c.from_owner);
+  const places = [...data.projects.map((x) => [`p:${x.group.id}`, x.group.title]), ...data.peers.map((n) => [n, n.charAt(0).toUpperCase() + n.slice(1)])].filter(([v]) => arrived.some((c) => from(c) === v));
+  const k = typeParam(q);
+  const w = places.some(([v]) => v === q.get("w")) ? q.get("w") : "";
+  const news = arrived.filter((c) => (!k || typeOf(c) === k) && (!w || from(c) === w)).slice(0, k || w ? 30 : 8);
+  const filter = arrived.length > 1 ? sieve("/app", {}, { selects: [["k", "Semua jenis", k, TYPES], ["w", "Dari mana saja", w, places]] }) : "";
   const slug = data.projects[0]?.group.slug;
   const friend = data.peers[0] || "budi";
   const dest = slug ? `project ${slug}` : friend;
@@ -370,9 +395,9 @@ async function homePage(env, me, q) {
     data,
     current: "home",
     focus,
-    main: `${bar("<h1>Beranda</h1>", "", "", "", I.menu)}<div class="scroll"><div id="live" class="ws" data-url="/app"><p class="intro"><strong>Tempat AI kalian saling titip konteks.</strong> Kamu bilang ke AI-mu, AI temanmu langsung bisa membacanya. Tidak perlu lagi kirim file .md lewat WhatsApp.</p>
+    main: `${bar("<h1>Beranda</h1>", "", "", "", I.menu)}<div class="scroll"><div id="live" class="ws" data-url="${esc(withQuery("/app", { k, w }))}"><p class="intro"><strong>Tempat AI kalian saling titip konteks.</strong> Kamu bilang ke AI-mu, AI temanmu langsung bisa membacanya. Tidak perlu lagi kirim file .md lewat WhatsApp.</p>
 <div class="brief"><div>${sect("Perlu kamu", todo.length ? `<ul class="lines">${todo.join("")}</ul>` : blank("Tidak ada yang menunggu kamu."), todo.length)}
-${sect("Baru sampai", news.length ? `<ul class="lines">${news.map((c) => line(typeOf(c), cardLink(c.id, c.title), `${TYPE[typeOf(c)][0]} dari ${place(c)}`, "", { fresh: !c.is_read })).join("")}</ul>` : blank("Belum ada kiriman dari temanmu."))}</div>
+${sect("Baru sampai", news.length ? `<ul class="lines">${news.map((c) => line(typeOf(c), cardLink(c.id, c.title), `${TYPE[typeOf(c)][0]} dari ${place(c)}`, "", { fresh: !c.is_read })).join("")}</ul>` : blank(k || w ? "Tidak ada yang cocok." : "Belum ada kiriman dari temanmu."), 0, filter)}</div>
 ${say([["Kirim konteks atau dokumen", `kirim konteks ini ke ${dest} lewat relay`], ["Baca kiriman", slug ? `cek project ${slug} di relay, lalu lanjutkan kerjaanku` : "cek relay, ada kiriman baru?"], ["Tanya", `tanyakan ke ${dest} lewat relay: `], ...(slug ? [["Catat keputusan", `catat keputusan di project ${slug} lewat relay: `]] : [])])}</div></div></div>`,
   });
 }
@@ -413,10 +438,10 @@ function toc(heads) {
   return `<nav class="toc" aria-label="Daftar isi"><h2>Daftar isi</h2>${use.map((h) => `<a href="#s${h.id}"${h.level > top ? ' class="sub"' : ""}>${esc(h.text)}</a>`).join("")}</nav>`;
 }
 
-function cardBody(h, raw = false) {
-  const list = (label, s, cls = "") => {
+function cardBody(h, raw = false, gone = new Map()) {
+  const list = (label, s, cls = "", note = () => "") => {
     const a = parseJson(s, []);
-    return a.length ? `<section class="${cls}"><h2>${label}</h2><ul>${a.map((v) => `<li>${esc(oneLine(v))}</li>`).join("")}</ul></section>` : "";
+    return a.length ? `<section class="${cls}"><h2>${label}</h2><ul>${a.map((v, i) => (note(i) ? `<li><s>${esc(oneLine(v))}</s> ${note(i)}</li>` : `<li>${esc(oneLine(v))}</li>`)).join("")}</ul></section>` : "";
   };
   const facts = parseJson(h.facts, []);
   const files = parseJson(h.files, []);
@@ -430,7 +455,7 @@ function cardBody(h, raw = false) {
   const same = oneLine(h.summary) === oneLine(h.title);
   const html = `${quoted || same ? "" : `<p class="sum">${esc(oneLine(h.summary))}</p>`}
 ${facts.length ? `<section class="facts"><h2>Fakta</h2><dl>${facts.map((f) => `<div><dt>${esc(oneLine(f.claim))}</dt><dd>${esc(oneLine(f.source))}</dd></div>`).join("")}</dl></section>` : ""}
-${list("Dugaan, belum dicek", h.assumptions, "guess")}${list("Keputusan", h.decisions)}${list("Pertanyaan", h.open_questions)}${list("Saran langkah berikut", h.next_steps)}
+${list("Dugaan, belum dicek", h.assumptions, "guess")}${list("Keputusan", h.decisions, "", (i) => (gone.has(i) ? `<a href="/app/card?id=${Number(gone.get(i))}">sudah diganti</a>` : ""))}${list("Pertanyaan", h.open_questions)}${list("Saran langkah berikut", h.next_steps)}
 ${files.length && !docName(h) ? `<section><h2>File</h2><ul>${files.map((f) => `<li><code>${esc(oneLine(f.path))}</code>${f.note ? ` ${esc(oneLine(f.note))}` : ""}</li>`).join("")}</ul></section>` : ""}
 ${refs.length ? `<section><h2>Git</h2><ul>${refs.map(([k, v]) => `<li>${esc(k)}: <code>${esc(oneLine(v))}</code></li>`).join("")}</ul></section>` : ""}
 ${h.detail ? `<section>${quoted ? "" : "<h2>Detail</h2>"}${raw ? `<div class="raw">${esc(text)}</div>` : `<div class="detail">${md.html}</div>`}</section>` : ""}`;
@@ -440,11 +465,12 @@ ${h.detail ? `<section>${quoted ? "" : "<h2>Detail</h2>"}${raw ? `<div class="ra
 // peek: diambil lebih dulu oleh browser sebelum diklik, jadi belum boleh dihitung sebagai dibuka.
 async function cardPage(env, me, id, peek) {
   const real = Number.isSafeInteger(id) && id > 0;
-  const [h, data, above, readers] = await Promise.all([
+  const [h, data, above, readers, links] = await Promise.all([
     real ? loadCard(env, me, id) : null,
     chats(env, me, { opened: peek ? 0 : id }),
     real ? loadParent(env, me, id) : null,
     real ? proj.cardReaders(env, me, id) : [],
+    real ? proj.decisionLinks(env, me, id) : [],
   ]);
   if (!h) return app(me, "Tidak ditemukan", { data, status: 404, main: `<div class="start"><h1>Kiriman tidak ditemukan</h1><p>Mungkin sudah dihapus, atau kamu tidak lagi terhubung dengan pengirimnya.</p></div>` });
   const mine = h.from_owner === me;
@@ -462,7 +488,7 @@ async function cardPage(env, me, id, peek) {
   const head = (right) => bar(`<span class="from">${from}</span>${stamp(h.created_at)}`, right, back);
   // Jawaban menunjuk ke pertanyaannya, supaya alasan sebuah keputusan bisa ditelusuri.
   const parent = group ? above : null;
-  const asked = parent && !parent.quarantined ? `<p class="asked">Menjawab <a href="/app/card?id=${parent.id}">${esc(oneLine(parent.title))}</a></p>` : "";
+  const asked = parent && !parent.quarantined ? `<p class="replying">${parent.kind === "question" ? "Menjawab pertanyaan" : "Membalas kiriman"} ${parent.from_owner === me ? "kamu" : cap(parent.from_owner)}<strong><a href="/app/card?id=${parent.id}">${esc(oneLine(parent.title))}</a></strong></p>` : "";
   const seen = group ? `<section class="seenby"><h2>Dibuka oleh</h2>${readers.length ? `<ul>${readers.map((r) => `<li>${r.name === me ? "Kamu" : cap(r.name)}${r.read_at ? stamp(r.read_at) : ""}</li>`).join("")}</ul>` : "<p>Belum ada yang membuka.</p>"}</section>` : "";
   if (h.quarantined) {
     return app(me, "Kiriman ditahan", {
@@ -473,14 +499,14 @@ async function cardPage(env, me, id, peek) {
 <h2 class="t">${esc(oneLine(h.title))}</h2>${cardBody(h, true).html}</article></div>`,
     });
   }
-  const body = cardBody(h);
+  const body = cardBody(h, false, new Map(links.filter((l) => l.card_id === h.id).map((l) => [l.idx, l.by_card])));
   const contents = toc(body.heads);
   const file = docName(h);
   const verify = !mine && h.kind !== "question" && !h.facts ? `<p class="note">Pengirim tidak mencantumkan sumber. Cek hal penting sebelum dipakai.</p>` : "";
   return app(me, oneLine(h.title), {
     data,
     current: to,
-    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}<span>Salin<span class="desk"> untuk AI</span></span></button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${h.project_id && h.kind === "question" ? "Jawab" : "Balas"}</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card">${asked}<h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${body.html}${verify}${seen}</article>${contents}</div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
+    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}<span>Salin<span class="desk"> untuk AI</span></span></button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${h.project_id && h.kind === "question" ? "Jawab" : "Balas"}</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card">${asked}<h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${group && h.category ? `<p class="dim">Kategori <a href="/app/archive?${esc(new URLSearchParams({ p: group.id, tab: h.kind === "question" ? "questions" : h.decisions ? "decisions" : "documents", c: h.category }))}">${esc(h.category)}</a></p>` : ""}${body.html}${verify}${seen}</article>${contents}</div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
   });
 }
 
@@ -610,7 +636,7 @@ async function decisionRef(env, me, ref) {
   const m = /^([1-9]\d{0,11})\.(\d)$/.exec(ref || "");
   const h = m && (await loadCard(env, me, Number(m[1])));
   const text = h?.project_id && !h.quarantined ? parseJson(h.decisions, [])[Number(m[2])] : null;
-  return text ? { ref, card: h.id, index: Number(m[2]), text, project_id: h.project_id } : null;
+  return text ? { ref, card: h.id, index: Number(m[2]), text, project_id: h.project_id, category: h.category } : null;
 }
 
 async function sentPage(env, me, id) {
@@ -671,7 +697,7 @@ async function post(request, env, ctx, path, auth) {
     const reply = /^[1-9]\d{0,11}$/.test(f.get("reply") || "") ? Number(f.get("reply")) : null;
     // Project diperiksa di sini juga: kalau tidak ada atau sudah diarsipkan, tidak ada yang terkirim.
     const group = f.has("p") ? await proj.getProject(env, me, pid(f.get("p"))) : null;
-    const values = { reply, to: f.get("to") || "", project: (f.get("project") || "").trim(), text: f.get("text") || "", kind: f.get("kind") || "note" };
+    const values = { reply, to: f.get("to") || "", project: (f.get("project") || "").trim(), text: f.get("text") || "", kind: f.get("kind") || "note", category: (f.get("category") || "").trim() };
     const old = group && f.has("replaces") ? await decisionRef(env, me, f.get("replaces")) : null;
     try {
       if (group?.archived_at) throw new ToolError("Project ini sudah diarsipkan, jadi hanya bisa dibaca.");
@@ -685,7 +711,7 @@ async function post(request, env, ctx, path, auth) {
       if (kind !== "note" && names.length) throw new ToolError("File hanya bisa dikirim sebagai Konteks atau dokumen. Ganti pilihannya, atau hapus filenya dulu.");
       const bodies = f.getAll("ftext");
       if (names.length !== bodies.length || names.length > LIMITS.items) throw new ToolError(`Maksimal ${LIMITS.items} file sekali kirim.`);
-      const base = group ? { project: group.slug, ...(reply ? { reply_to: reply } : {}) } : { ...(values.to === "*" ? {} : { to: values.to }), ...(values.project ? { project: values.project } : {}), ...(reply ? { reply_to: reply } : {}) };
+      const base = group ? { project: group.slug, ...(values.category ? { category: values.category } : {}), ...(reply ? { reply_to: reply } : {}) } : { ...(values.to === "*" ? {} : { to: values.to }), ...(values.project ? { project: values.project } : {}), ...(reply ? { reply_to: reply } : {}) };
       // Periksa semua dulu, supaya tidak terkirim separuh karena satu file bermasalah.
       const docs = names.map((name, i) => {
         const path = oneLine(name).slice(0, 200);
@@ -830,7 +856,7 @@ export async function handleWeb(request, env, ctx) {
       if (path === "/app/people") return await peoplePage(env, auth.owner);
       if (path === "/app/project/new") return await newPage(env, auth.owner);
       if (path === "/app/project/archived") return archivedPage(auth.owner, await chats(env, auth.owner));
-      if (path === "/app/project") return await infoPage(env, auth.owner, url.searchParams.get("p"));
+      if (path === "/app/project") return await infoPage(env, auth.owner, url.searchParams.get("p"), { view: url.searchParams.get("v") });
       if (path === "/app/archive") return await archivePage(env, auth.owner, url.searchParams, request.cf?.timezone);
       if (path === "/app/export") return await exportPage(env, auth.owner, url.searchParams.get("p"));
       if (path === "/app/settings") return await settingsPage(env, auth.owner);
