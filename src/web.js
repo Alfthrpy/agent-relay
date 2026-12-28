@@ -6,6 +6,7 @@ import * as acc from "./accounts.js";
 import { cardForAi, listCards, listSent, loadCard, markRead, releaseCard, runTool } from "./tools.js";
 import { clean, oneLine } from "./safety.js";
 import { CSS, JS } from "./assets.js";
+import FONT from "./inter-tight.woff2";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -18,7 +19,7 @@ const SEC = {
   "cross-origin-opener-policy": "same-origin",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
 };
-const csp = (formAction) => `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'${formAction ? "; form-action 'self'" : ""}`;
+const csp = (formAction) => `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'${formAction ? "; form-action 'self'" : ""}`;
 
 function html(body, { status = 200, headers, oauth = false } = {}) {
   const h = new Headers(headers);
@@ -44,21 +45,39 @@ const I = {
   check: icon("M5 12.500l4.500 4.500L19 7.500"),
   shield: icon("M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM12 8v5M12 16v.500"),
 };
-const LOGO = `<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path d="M8 12h11l-3.500-3.500M24 20H13l3.500 3.500"/></svg>`;
-
-const hue = (name) => [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 6;
-const avatar = (name) => `<span class="av h${hue(name)}" aria-hidden="true">${esc(name.slice(0, 1).toUpperCase())}</span>`;
+const LOGO = `<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 7h7l7 18h6"/><circle cx="6" cy="7" r="5.500"/><circle cx="26" cy="25" r="5.500"/></svg>`;
 const cap = (name) => esc(name.charAt(0).toUpperCase() + name.slice(1));
 
-function page(title, content, { me, nav = "", flash = "", error = "", hideTitle = false } = {}) {
-  const link = (href, id, label) => `<a href="${href}"${nav === id ? ' aria-current="page"' : ""}>${I[id]}<span>${label}</span></a>`;
-  const msgs = `${error ? `<p class="msg err" role="alert">${esc(error)}</p>` : ""}${flash ? `<p class="msg ok" role="status">${esc(flash)}</p>` : ""}`;
-  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f2f4f8" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#10131c" media="(prefers-color-scheme:dark)">
-<title>${esc(title)} · Relay</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head><body class="${me ? "in" : "out"}">
-<header><a class="brand" href="/">${LOGO}<strong>Relay</strong></a>${
-    me ? `<nav aria-label="Utama">${link("/app", "inbox", "Inbox")}${link("/app/send", "send", "Kirim")}${link("/app/people", "people", "Teman")}${link("/app/settings", "settings", "Pengaturan")}</nav><span class="me">${avatar(me)}${esc(me)}</span>` : ""
-  }</header><main>${hideTitle ? "" : `<h1>${esc(title)}</h1>`}${msgs}${content}</main></body></html>`;
+const notes = (error, flash) => `${error ? `<p class="msg err" role="alert">${esc(error)}</p>` : ""}${flash ? `<p class="msg ok" role="status">${esc(flash)}</p>` : ""}`;
+// Berubah setiap kali isi CSS/JS berubah, supaya browser tidak memakai versi lama.
+const REV = [...(CSS + JS)].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36);
+const doc = (title, cls, body) => `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#00463c"><title>${esc(title)} · Relay</title><link rel="preload" href="/inter-tight.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css?v=${REV}"><script src="/app.js?v=${REV}" defer></script></head><body class="${cls}">${body}</body></html>`;
+
+// Halaman lepas: izin aplikasi, sambutan, dan pesan kesalahan.
+const page = (title, content, { cls = "" } = {}) => doc(title, `solo ${cls}`, `<header><a class="brand" href="/">${LOGO}Relay</a></header><main><h1>${esc(title)}</h1>${content}</main>`);
+
+// Masuk dan daftar: gambar jalur di satu sisi, form di sisi lain.
+const LINES = `<svg class="lines" viewBox="0 0 560 420" role="img" aria-label="Claude, ChatGPT, Gemini, dan Claude Code tersambung lewat Relay ke AI teman kantor">
+<g class="track"><path d="M0 60H150L260 210H300"/><path d="M0 160H187L224 210H300"/><path d="M0 260H187L224 210"/><path d="M0 360H150L260 210"/></g><path class="track main" d="M260 210H560"/>
+<g class="stop"><circle cx="70" cy="60" r="9"/><circle cx="70" cy="160" r="9"/><circle cx="70" cy="260" r="9"/><circle cx="70" cy="360" r="9"/><circle cx="470" cy="210" r="13"/></g><circle class="hub" cx="260" cy="210" r="25"/>
+<g class="lbl"><text x="56" y="38">Claude</text><text x="56" y="138">ChatGPT</text><text x="56" y="238">Gemini</text><text x="56" y="396">Claude Code</text><text x="260" y="268" text-anchor="middle">Relay</text><text x="470" y="180" text-anchor="middle">AI temanmu</text></g></svg>`;
+const gate = (title, content, error) => doc(title, "gate", `<section class="scene"><a class="brand" href="/">${LOGO}Relay</a>${LINES}<p>Konteks kerja pindah dari AI-mu ke AI temanmu, tanpa file .md yang tercecer di chat.</p></section><main><h1>${esc(title)}</h1>${notes(error)}${content}</main>`);
+
+// Kerangka aplikasi. Di layar lebar: sidebar, daftar, lalu isi. Di HP hanya satu panel (focus) yang tampil.
+async function app(env, me, title, { nav, list = "", main, focus = "main", peers, unread }) {
+  peers ??= await acc.peersOf(env, me);
+  unread ??= (await listCards(env, me, { limit: 99 })).length;
+  const link = (href, id, label, n) => `<a href="${href}"${nav === id ? ' aria-current="page"' : ""}>${I[id]}<span>${label}</span>${n ? `<b aria-label="${n} belum dibaca">${n}</b>` : ""}</a>`;
+  return doc(
+    `${unread ? `(${unread}) ` : ""}${title}`,
+    `app ${list ? "split" : ""} on-${focus}`,
+    `<aside class="side"><a class="brand" href="/app">${LOGO}Relay</a><a class="compose" href="/app/send">${I.send}Kirim konteks</a>
+<nav aria-label="Utama">${link("/app", "inbox", "Inbox", unread)}<span class="only-m">${link("/app/send", "send", "Kirim")}</span>${link("/app/people", "people", "Teman")}${link("/app/settings", "settings", "Pengaturan")}</nav>
+<div class="quick">${peers.length ? `<h2>Kirim langsung ke</h2>${peers.slice(0, 12).map((p) => `<a href="/app/send?to=${esc(p)}">${cap(p)}</a>`).join("")}` : ""}</div>
+<form method="post" action="/logout" class="who"><span>Masuk sebagai<strong>${esc(me)}</strong></span><button>Keluar</button></form></aside>
+${list ? `<section class="list" aria-label="Daftar kiriman">${list}</section>` : ""}<main>${main}</main>`
+  );
 }
 
 // ---------- keamanan form ----------
@@ -77,40 +96,40 @@ const safeNext = (v) => (typeof v === "string" && v.length < 4000 && (v.startsWi
 
 const loginPage = (next, error, status = 200) =>
   html(
-    page(
+    gate(
       "Masuk",
-      `<form method="post" action="/login" id="login" class="panel"><input type="hidden" name="next" value="${esc(next)}">
+      `<form method="post" action="/login" id="login" ><input type="hidden" name="next" value="${esc(next)}">
 <label>Kode masuk atau token<input type="password" name="secret" autocomplete="current-password" required autofocus></label>
 <button class="wide">Masuk</button></form>
 <details class="help"><summary>Dari mana kodenya?</summary><p>Token muncul saat kamu pertama kali bergabung. Kalau relay sudah terpasang di komputermu, jalankan ini untuk mendapat tautan masuk:</p><pre>${esc(SETUP_CMD)} web</pre></details>
 <p class="dim">Belum punya akun? Minta tautan undangan ke teman kantormu.</p>`,
-      { error }
+      error
     ),
     { status }
   );
 
 const joinPage = (error, name = "", status = 200) =>
   html(
-    page(
-      "Kirim konteks antar AI, langsung sampai",
-      `<p class="lead">Tidak perlu lagi kirim file .md lewat chat. Tulis nama panggilanmu untuk mulai.</p>
-<form method="post" action="/join" id="join" class="panel"><label id="code">Kode undangan<input name="invite" autocomplete="off" required></label>
+    gate(
+      "Gabung ke Relay",
+      `<p class="lead">Tulis nama panggilanmu, dan kamu langsung terhubung dengan teman yang mengundang.</p>
+<form method="post" action="/join" id="join"><label id="code">Kode undangan<input name="invite" autocomplete="off" required></label>
 <label>Nama panggilan<input name="name" value="${esc(name)}" placeholder="mis. budi" pattern="[a-z][a-z0-9_\\-]{1,23}" title="Huruf kecil dan angka, minimal 2 karakter" autocapitalize="none" autocomplete="username" required><small>Huruf kecil, tanpa spasi. Teman memakai nama ini untuk mengirim ke kamu.</small></label>
 <button class="wide">Gabung</button></form>
 <details class="help"><summary>Lebih suka lewat terminal?</summary><pre id="cli">${esc(SETUP_CMD)} setup --invite KODE</pre></details>`,
-      { error }
+      error
     ),
     { status }
   );
 
-const tokenBox = (token) => `<section class="panel token"><h2>Simpan kunci akunmu</h2><p>Dipakai untuk masuk lagi dari perangkat lain. Hanya muncul sekali ini, dan jangan dibagikan atau ditempel ke chat AI.</p>
+const tokenBox = (token) => `<section class="token"><h2>Simpan kunci akunmu</h2><p>Dipakai untuk masuk lagi dari perangkat lain. Hanya muncul sekali ini, dan jangan dibagikan atau ditempel ke chat AI.</p>
 <div class="copyrow"><code id="tok">${esc(token)}</code><button type="button" data-copy="tok">${I.copy}Salin</button></div></section>`;
 
 // Langkah menghubungkan tiap AI. Dipakai setelah daftar dan di Pengaturan.
 const connectGuide = (env) => {
   const url = `<div class="copyrow"><code id="mcp">${esc(env.PUBLIC_URL)}/mcp</code><button type="button" data-copy="mcp">${I.copy}Salin</button></div>`;
   return `<div class="guide">
-<details name="ai"><summary>Claude (web dan aplikasi)</summary><ol><li>Buka Settings, lalu Connectors, lalu Add custom connector.</li><li>Tempel alamat ini, lalu tekan Izinkan saat diminta.${url}</li></ol></details>
+<details name="ai" open><summary>Claude (web dan aplikasi)</summary><ol><li>Buka Settings, lalu Connectors, lalu Add custom connector.</li><li>Tempel alamat ini, lalu tekan Izinkan saat diminta.${url}</li></ol></details>
 <details name="ai"><summary>ChatGPT</summary><ol><li>Nyalakan Developer mode di Settings. Di akun kantor, admin yang mengaktifkannya.</li><li>Tekan tombol tambah, lalu Add custom MCP server.</li><li>Tempel <code>${esc(env.PUBLIC_URL)}/mcp</code>, pilih OAuth, lalu tekan Izinkan.</li></ol></details>
 <details name="ai"><summary>Claude Code, OpenCode, Antigravity</summary><p>Jalankan di terminal, lalu tempel kunci akunmu saat diminta:</p><pre>${esc(SETUP_CMD)} login</pre></details>
 <details name="ai"><summary>Gemini dan AI lain</summary><p>Tidak perlu dihubungkan. Tempel atau unggah konteks di halaman <a href="/app/send">Kirim</a>, dan pakai tombol Salin untuk AI saat menerima.</p></details></div>
@@ -187,62 +206,126 @@ export function parsePaste(text) {
   return args;
 }
 
-async function sendPage(env, me, { values = {}, error } = {}) {
-  const peers = await acc.peersOf(env, me);
-  if (!peers.length) return html(page("Kirim", emptyState("Belum ada teman untuk dikirimi", "Undang satu teman dulu. Cukup kirim tautannya, ia langsung terhubung denganmu.", "/app/people", "Undang teman"), { me, nav: "send" }));
+const composer = (peers, { values = {}, error } = {}) => {
+  if (!peers.length) return emptyState("Undang teman pertamamu", "Kirim satu tautan. Begitu ia membukanya, kalian langsung terhubung dan bisa saling kirim konteks.", "/app/people", "Buat undangan");
   const to = values.to || (peers.length === 1 ? peers[0] : "");
-  const pick = (v, face, label) => `<label class="pick"><input type="radio" name="to" value="${esc(v)}" required${to === v ? " checked" : ""}><span>${face}${label}</span></label>`;
-  return html(
-    page(
-      values.reply ? `Balas #${values.reply}` : "Kirim konteks",
-      `<form method="post" action="/app/send" id="send">${values.reply ? `<input type="hidden" name="reply" value="${esc(values.reply)}">` : ""}
-<fieldset><legend>Ke siapa?</legend><div class="picks">${peers.map((p) => pick(p, avatar(p), cap(p))).join("")}${peers.length > 1 ? pick("*", `<span class="av all" aria-hidden="true">${I.people}</span>`, "Semua") : ""}</div></fieldset>
-<div class="drop" id="drop"><label for="text">Konteksnya</label><textarea id="text" name="text" rows="11" required placeholder="Tempel teks apa saja, atau seret file .md ke sini">${esc(values.text)}</textarea>
-<div class="dropbar"><label class="filebtn" hidden>${I.file}Pilih file<input type="file" id="file" accept=".md,.markdown,.txt,text/plain,text/markdown"></label><span id="count" class="dim" aria-live="polite" data-max="${LIMITS.detail}"></span></div></div>
-<details class="help"${values.project ? " open" : ""}><summary>Tambah nama project</summary><label>Project<input name="project" value="${esc(values.project)}" placeholder="mis. toko-app" pattern="[a-z0-9][a-z0-9._\\-]*" title="Huruf kecil, angka, titik, - atau _" maxlength="64" autocapitalize="none"></label></details>
-<button class="wide">${I.send}Kirim</button></form>
-<aside class="tip"><div><strong>Biar AI yang merangkum</strong><p>Salin perintah ini ke Gemini atau AI lain, lalu tempel jawabannya di atas. Fakta dan dugaan otomatis terpisah.</p></div><button type="button" class="quiet" data-copy="tpl">${I.copy}Salin perintah</button><pre id="tpl" hidden>${esc(TEMPLATE)}</pre></aside>`,
-      { me, nav: "send", error }
-    ),
-    { status: error ? 400 : 200 }
-  );
+  const pick = (v, label) => `<label class="pick"><input type="radio" name="to" value="${esc(v)}" required${to === v ? " checked" : ""}><span>${label}</span></label>`;
+  return `<form method="post" action="/app/send" id="send" class="composer">${values.reply ? `<input type="hidden" name="reply" value="${esc(values.reply)}">` : ""}
+<h1>${values.reply ? `Balas #${esc(values.reply)}` : "Kirim konteks"}</h1>${notes(error)}
+<fieldset><legend>Ke</legend><div class="picks">${peers.map((p) => pick(p, cap(p))).join("")}${peers.length > 1 ? pick("*", "Semua") : ""}</div></fieldset>
+<div class="drop" id="drop"><label for="text" class="vh">Konteks</label><textarea id="text" name="text" rows="9" required placeholder="Tempel teks apa saja, atau seret file .md ke sini">${esc(values.text)}</textarea></div>
+<div class="tools"><label class="filebtn" hidden>${I.file}Pilih file .md<input type="file" id="file" accept=".md,.markdown,.txt,text/plain,text/markdown"></label><label class="proj"><span>Project</span><input name="project" value="${esc(values.project)}" placeholder="opsional" pattern="[a-z0-9][a-z0-9._\\-]*" title="Huruf kecil, angka, titik, - atau _" maxlength="64" autocapitalize="none"></label><span id="count" aria-live="polite" data-max="${LIMITS.detail}"></span><button class="go">Kirim${I.send}</button></div>
+<div class="tip"><p><strong>Belum ada ringkasannya?</strong> Minta AI-mu yang menulis: salin perintah ini ke Gemini atau AI lain, lalu tempel jawabannya di atas.</p><button type="button" class="quiet" data-copy="tpl">${I.copy}Salin perintah</button><pre id="tpl" hidden>${esc(TEMPLATE)}</pre></div></form>`;
+};
+
+async function sendPage(env, me, opts = {}) {
+  const box = await listPane(env, me, "", 0);
+  return html(await app(env, me, "Kirim", { nav: "send", list: box.html, unread: box.unread, peers: box.peers, main: composer(box.peers, opts) }), { status: opts.error ? 400 : 200 });
 }
 
 // ---------- halaman aplikasi ----------
 
-const emptyState = (title, text, href, label) => `<div class="empty">${LOGO}<h2>${title}</h2><p>${text}</p>${href ? `<a class="btn" href="${href}">${label}</a>` : ""}</div>`;
+const emptyState = (title, text, href, label) => `<div class="empty"><h1>${title}</h1><p>${text}</p>${href ? `<a class="btn" href="${href}">${label}</a>` : ""}</div>`;
 const KIND = { question: "Bertanya", answer: "Menjawab" };
-const tag = (t, cls = "") => `<span class="tag ${cls}">${t}</span>`;
-const tags = (c) => `${KIND[c.kind] ? tag(KIND[c.kind], c.kind) : ""}${c.project ? tag(esc(c.project)) : ""}`;
+const tags = (c) => [KIND[c.kind], c.project && esc(c.project)].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
 
-async function inboxPage(env, me, view) {
+// Daftar kiriman di panel tengah. current = nomor kartu yang sedang dibuka.
+async function listPane(env, me, view, current) {
+  const [peers, fresh] = await Promise.all([acc.peersOf(env, me), listCards(env, me, { limit: 99 })]);
+  const v = view ? `&v=${view}` : "";
+  const item = (c, who, read, title, snip, meta) =>
+    `<li><a class="item${read ? " read" : ""}" href="/app/card?id=${c.id}${v}"${c.id === current ? ' aria-current="true"' : ""}><span class="top"><strong>${who}</strong><time>${ago(c.created_at)}</time></span><span class="ttl">${title}</span>${snip ? `<span class="snip">${snip}</span>` : ""}${meta ? `<span class="meta">${meta}</span>` : ""}</a></li>`;
+  const rows =
+    view === "terkirim"
+      ? (await listSent(env, me)).map((c) => {
+          const state = c.flags ? '<span class="held">Ditinjau penerima</span>' : c.to_owner ? (c.is_read ? `<span class="seen">${I.check}Dibaca</span>` : "<span>Belum dibaca</span>") : "";
+          return item(c, `Ke ${c.to_owner ? cap(c.to_owner) : "semua"}`, true, esc(oneLine(c.title)), "", state + tags(c));
+        })
+      : (view === "semua" ? await listCards(env, me, { includeRead: true, limit: 50 }) : fresh).map((c) =>
+          c.quarantined
+            ? item(c, cap(c.from_owner), c.is_read, "Ditahan karena mencurigakan", "AI-mu belum bisa membacanya.", '<span class="held">Perlu ditinjau</span>')
+            : item(c, cap(c.from_owner), c.is_read, esc(oneLine(c.title)), oneLine(c.summary) === oneLine(c.title) ? "" : esc(oneLine(c.summary)), tags(c))
+        );
+  const empty = { "": ["Semua sudah dibaca", "Kiriman baru muncul di sini."], semua: ["Belum ada kiriman", "Minta teman mengirim konteks pertamanya."], terkirim: ["Belum mengirim apa pun", "Kirimanmu dan status dibacanya muncul di sini."] }[view];
   const tab = (id, label) => `<a href="/app${id ? `?v=${id}` : ""}"${view === id ? ' aria-current="true"' : ""}>${label}</a>`;
-  const tabs = `<div class="tabs">${tab("", "Baru")}${tab("semua", "Semua")}${tab("terkirim", "Terkirim")}</div>`;
-  let rows;
-  if (view === "terkirim") {
-    rows = (await listSent(env, me)).map((c) => {
-      const who = c.to_owner || "semua";
-      const state = c.flags ? tag("Menunggu ditinjau penerima", "held") : c.to_owner ? (c.is_read ? `<span class="seen">${I.check}Dibaca</span>` : `<span class="dim">Terkirim</span>`) : "";
-      return `<li><a class="item read" href="/app/card?id=${c.id}">${avatar(who)}<span class="body"><span class="top"><strong>${cap(who)}</strong><time>${ago(c.created_at)}</time></span><span class="ttl">${esc(oneLine(c.title))}</span><span class="tags">${state}${tags(c)}</span></span></a></li>`;
-    });
-  } else {
-    rows = (await listCards(env, me, { includeRead: view === "semua", limit: 50 })).map((c) => {
-      const inner = c.quarantined
-        ? `<span class="ttl">Ditahan karena mencurigakan</span><span class="snip">Tekan untuk meninjau. AI-mu belum bisa membacanya.</span><span class="tags">${tag("Perlu ditinjau", "held")}</span>`
-        : `<span class="ttl">${esc(oneLine(c.title))}</span>${oneLine(c.summary) === oneLine(c.title) ? "" : `<span class="snip">${esc(oneLine(c.summary))}</span>`}<span class="tags">${tags(c)}</span>`;
-      return `<li><a class="item${c.is_read ? " read" : ""}" href="/app/card?id=${c.id}">${avatar(c.from_owner)}<span class="body"><span class="top"><strong>${cap(c.from_owner)}</strong><time>${ago(c.created_at)}</time></span>${inner}</span></a></li>`;
-    });
-  }
-  const empty = {
-    "": emptyState("Semua sudah dibaca", "Kiriman baru dari teman akan muncul di sini. AI-mu juga bisa mengeceknya langsung.", "/app/send", "Kirim konteks"),
-    semua: emptyState("Belum ada kiriman", "Undang teman, lalu minta ia mengirim konteks pertamanya.", "/app/people", "Undang teman"),
-    terkirim: emptyState("Belum mengirim apa pun", "Tempel teks atau pilih file .md, pilih teman, selesai.", "/app/send", "Kirim konteks"),
+  return {
+    peers,
+    unread: fresh.length,
+    fresh: new Set(fresh.map((c) => c.id)),
+    html: `<div class="listhead"><h2>Inbox</h2><div class="tabs">${tab("", "Baru")}${tab("semua", "Semua")}${tab("terkirim", "Terkirim")}</div></div>${rows.length ? `<ul>${rows.join("")}</ul>` : `<div class="none"><strong>${empty[0]}</strong><p>${empty[1]}</p></div>`}`,
   };
-  return html(page("Inbox", `${tabs}${rows.length ? `<ul class="feed">${rows.join("")}</ul>` : empty[view]}`, { me, nav: "inbox" }));
 }
 
-// Tampilan kartu untuk manusia. Semua teks di-escape dan markdown tidak dirender.
-function cardBody(h) {
+// Tanpa kartu yang dibuka, panel kanan langsung berisi form kirim.
+async function inboxPage(env, me, view) {
+  const box = await listPane(env, me, view, 0);
+  return html(await app(env, me, "Inbox", { nav: "inbox", list: box.html, unread: box.unread, peers: box.peers, focus: "list", main: composer(box.peers) }));
+}
+
+// Markdown dasar untuk dibaca manusia. Teks di-escape lebih dulu, lalu hanya tag tetap tanpa atribut yang ditambahkan.
+// Tautan, gambar, dan HTML sengaja tetap jadi teks biasa supaya alamat aslinya selalu terlihat.
+export function markdown(src) {
+  const inline = (t) =>
+    esc(t)
+      .split(/(`[^`]+`)/)
+      .map((p) => (/^`[^`]+`$/.test(p) ? `<code>${p.slice(1, -1)}</code>` : p.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")))
+      .join("");
+  const out = [];
+  let para = [];
+  let list = null;
+  let fence = null;
+  const flush = () => {
+    if (para.length) out.push(`<p>${para.join("<br>")}</p>`);
+    if (list) out.push(`<${list.tag}${list.tag === "ol" ? ` start="${list.start}"` : ""}>${list.items.map((i) => `<li>${i}</li>`).join("")}</${list.tag}>`);
+    para = [];
+    list = null;
+  };
+  for (const line of src.split("\n")) {
+    if (/^\s*```/.test(line)) {
+      if (fence) {
+        out.push(`<pre>${esc(fence.join("\n"))}</pre>`);
+        fence = null;
+      } else {
+        flush();
+        fence = [];
+      }
+      continue;
+    }
+    if (fence) {
+      fence.push(line);
+      continue;
+    }
+    const head = /^(#{1,6})\s+(.+)$/.exec(line);
+    const item = /^\s*(?:[-*+]|(\d{1,6})[.)])\s+(.+)$/.exec(line);
+    if (head) {
+      flush();
+      const n = Math.min(head[1].length + 1, 4);
+      out.push(`<h${n}>${inline(head[2])}</h${n}>`);
+    } else if (item) {
+      const tag = item[1] ? "ol" : "ul";
+      if (para.length || (list && list.tag !== tag)) flush();
+      list ??= { tag, start: Number(item[1] || 1), items: [] };
+      list.items.push(inline(item[2]));
+    } else if (/^\s*\|.*\|\s*$/.test(line)) {
+      // Tabel dibiarkan sejajar seperti aslinya.
+      flush();
+      const last = out.at(-1);
+      if (last?.startsWith('<pre class="tbl">')) out[out.length - 1] = last.replace("</pre>", () => `\n${esc(line)}</pre>`);
+      else out.push(`<pre class="tbl">${esc(line)}</pre>`);
+    } else if (!line.trim()) flush();
+    else if (list && /^\s{2,}/.test(line)) list.items[list.items.length - 1] += `<br>${inline(line.trim())}`;
+    else {
+      if (list) flush();
+      para.push(inline(line));
+    }
+  }
+  if (fence) out.push(`<pre>${esc(fence.join("\n"))}</pre>`);
+  flush();
+  return out.join("");
+}
+
+// Tampilan kartu untuk manusia. Semua teks di-escape; kartu yang ditahan ditampilkan mentah.
+function cardBody(h, raw = false) {
   const list = (label, s, cls = "") => {
     const a = parseJson(s, []);
     return a.length ? `<section class="${cls}"><h2>${label}</h2><ul>${a.map((v) => `<li>${esc(oneLine(v))}</li>`).join("")}</ul></section>` : "";
@@ -252,40 +335,48 @@ function cardBody(h) {
   const refs = Object.entries(parseJson(h.refs, {}));
   // Untuk teks bebas, ringkasan hanya kutipan dari isi, jadi cukup tampilkan isinya.
   const quoted = h.detail && !h.facts && h.via === "web";
+  // Judul yang diambil dari baris pertama tidak perlu ditampilkan dua kali.
+  const text = clean(h.detail || "");
+  const first = /^#{1,6}\s+(.+)\n?/.exec(text);
+  const body = first && oneLine(first[1].replace(/[*_`]+/g, "")) === oneLine(h.title) ? text.slice(first[0].length) : text;
   return `${quoted ? "" : `<p class="sum">${esc(oneLine(h.summary))}</p>`}
-${facts.length ? `<section class="facts"><h2>Fakta</h2><ul>${facts.map((f) => `<li>${esc(oneLine(f.claim))}<small>Sumber: ${esc(oneLine(f.source))}</small></li>`).join("")}</ul></section>` : ""}
+${facts.length ? `<section class="facts"><h2>Fakta</h2><dl>${facts.map((f) => `<div><dt>${esc(oneLine(f.claim))}</dt><dd>${esc(oneLine(f.source))}</dd></div>`).join("")}</dl></section>` : ""}
 ${list("Dugaan, belum dicek", h.assumptions, "guess")}${list("Keputusan", h.decisions)}${list("Pertanyaan", h.open_questions)}${list("Saran langkah berikut", h.next_steps)}
 ${files.length ? `<section><h2>File</h2><ul>${files.map((f) => `<li><code>${esc(oneLine(f.path))}</code>${f.note ? ` ${esc(oneLine(f.note))}` : ""}</li>`).join("")}</ul></section>` : ""}
 ${refs.length ? `<section><h2>Git</h2><ul>${refs.map(([k, v]) => `<li>${esc(k)}: <code>${esc(oneLine(v))}</code></li>`).join("")}</ul></section>` : ""}
-${h.detail ? `<section><h2>${quoted ? "Isi" : "Detail"}</h2><div class="detail">${esc(clean(h.detail))}</div></section>` : ""}`;
+${h.detail ? `<section>${quoted ? "" : "<h2>Detail</h2>"}${raw ? `<div class="raw">${esc(clean(h.detail))}</div>` : `<div class="detail">${markdown(body)}</div>`}</section>` : ""}`;
 }
 
-async function cardPage(env, me, id) {
+async function cardPage(env, me, id, view = "", sent = false) {
   const h = Number.isSafeInteger(id) && id > 0 ? await loadCard(env, me, id) : null;
-  if (!h) return html(page("Kiriman tidak ditemukan", `<p>Mungkin sudah dihapus, atau kamu tidak lagi terhubung dengan pengirimnya.</p><a class="btn" href="/app">Ke inbox</a>`, { me }), { status: 404 });
-  const mine = h.from_owner === me;
-  const who = mine ? h.to_owner || "semua" : h.from_owner;
-  const head = `<a class="back" href="/app${mine ? "?v=terkirim" : ""}">Kembali</a><div class="cardhead">${avatar(who)}<div><strong>${mine ? "Ke " : ""}${cap(who)}</strong><time datetime="${esc(h.created_at)}">${ago(h.created_at)}</time></div><span class="tags">${tags(h)}</span></div>`;
+  const mine = h?.from_owner === me;
+  const box = await listPane(env, me, mine ? "terkirim" : view, id);
+  const show = (title, main, status = 200, read = 0) => app(env, me, title, { nav: "inbox", list: box.html, unread: box.unread - read, peers: box.peers, main }).then((b) => html(b, { status }));
+  const back = `<a class="back" href="/app${mine || view ? `?v=${mine ? "terkirim" : view}` : ""}">Inbox</a>`;
+  if (!h) return show("Kiriman tidak ditemukan", `${back}${emptyState("Kiriman tidak ditemukan", "Mungkin sudah dihapus, atau kamu tidak lagi terhubung dengan pengirimnya.")}`, 404);
+  const route = `<p class="route"><strong>${mine ? "Kamu" : cap(h.from_owner)}</strong><i aria-hidden="true"></i><strong>${mine ? (h.to_owner ? cap(h.to_owner) : "Semua") : "Kamu"}</strong><span class="meta">${tags(h)}<time datetime="${esc(h.created_at)}">${ago(h.created_at)}</time></span></p>`;
   if (h.quarantined) {
-    return html(
-      page(
-        "Kiriman ditahan",
-        `${head}<h1>Kiriman ini ditahan</h1><div class="msg warn">${I.shield}<div><strong>Alasannya: ${esc(h.flags)}.</strong><p>Isi seperti ini bisa dipakai untuk mengelabui AI. AI-mu belum bisa membacanya. Baca dulu, dan kalau ragu tanya ${cap(h.from_owner)} langsung.</p></div></div>
-<article class="card">${`<h2 class="t">${esc(oneLine(h.title))}</h2>`}${cardBody(h)}</article>
-<form method="post" action="/app/card" class="bar"><input type="hidden" name="id" value="${h.id}"><button name="do" value="read">Tetap tahan</button><button name="do" value="release" class="danger">Aman, izinkan AI membaca</button></form>`,
-        { me, nav: "inbox", hideTitle: true }
-      )
+    return show(
+      "Kiriman ditahan",
+      `${back}<article class="card">${route}<div class="held-box"><h1>Kiriman ini ditahan</h1><p><strong>Alasannya: ${esc(h.flags)}.</strong> Isi seperti ini bisa dipakai untuk mengelabui AI, jadi AI-mu belum bisa membacanya. Baca dulu, dan kalau ragu tanya ${cap(h.from_owner)} langsung.</p>
+<form method="post" action="/app/card" class="bar"><input type="hidden" name="id" value="${h.id}"><button name="do" value="read">Tetap tahan</button><button name="do" value="release" class="quiet">Aman, izinkan AI membaca</button></form></div>
+<h2 class="t">${esc(oneLine(h.title))}</h2>${cardBody(h, true)}</article>`
     );
   }
+  const fresh = !mine && box.fresh.has(h.id) ? 1 : 0;
   if (!mine) await markRead(env, me, h.id);
-  const verify = !mine && h.kind !== "question" && !h.facts ? `<p class="dim note">Pengirim tidak mencantumkan sumber. Cek hal penting sebelum dipakai.</p>` : "";
-  return html(
-    page(
-      oneLine(h.title),
-      `${head}<h1>${esc(oneLine(h.title))}</h1><article class="card">${cardBody(h)}</article>${verify}
-<div class="bar"><button type="button" data-copy="raw">${I.copy}Salin untuk AI</button>${mine ? "" : `<a class="btn quiet" href="/app/send?reply=${h.id}">${I.reply}Balas</a>`}</div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
-      { me, nav: "inbox", hideTitle: true }
-    )
+  const who = h.to_owner ? cap(h.to_owner) : "semua temanmu";
+  const done = sent
+    ? h.flags
+      ? `<div class="msg err"><strong>Terkirim ke ${who}, tapi ditahan.</strong> Relay menandainya (${esc(h.flags)}). Penerima perlu meninjaunya sebelum AI-nya bisa membaca.</div>`
+      : `<div class="msg ok done">${I.check}<span><strong>Terkirim ke ${who}.</strong> AI-nya sudah bisa membacanya, tidak perlu kirim apa-apa lagi lewat chat.</span></div>`
+    : "";
+  const verify = !mine && h.kind !== "question" && !h.facts ? `<p class="note">Pengirim tidak mencantumkan sumber. Cek hal penting sebelum dipakai.</p>` : "";
+  return show(
+    sent ? "Terkirim" : oneLine(h.title),
+    `${back}${done}<article class="card">${route}<h1>${esc(oneLine(h.title))}</h1><div class="bar">${mine ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${I.reply}Balas</a>`}<button type="button" class="quiet" data-copy="raw">${I.copy}Salin untuk AI</button>${sent ? '<a class="btn quiet" href="/app/send">Kirim lagi</a>' : ""}</div>${cardBody(h)}${verify}</article><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
+    200,
+    fresh
   );
 }
 
@@ -294,25 +385,20 @@ async function peoplePage(env, me, { error, flash, invite } = {}) {
   const others = (await acc.people(env, me)).filter((p) => p.status === "none");
   const btn = (action, name, label, cls = "quiet") =>
     `<form method="post" action="/app/people"><input type="hidden" name="name" value="${esc(name)}"><button name="do" value="${action}" class="${cls}">${label}</button></form>`;
-  const row = (p, sub, buttons) => `<li class="person">${avatar(p.name)}<span class="body"><strong>${cap(p.name)}</strong>${sub ? `<small>${sub}</small>` : ""}</span><span class="acts">${buttons}</span></li>`;
-  const section = (title, rows) => (rows.length ? `<h2>${title}</h2><ul class="feed">${rows.join("")}</ul>` : "");
+  const row = (p, sub, buttons) => `<li><span class="body"><strong>${cap(p.name)}</strong>${sub ? `<small>${sub}</small>` : ""}</span><span class="acts">${buttons}</span></li>`;
+  const section = (title, rows) => (rows.length ? `<section><h2>${title}</h2><ul class="rows">${rows.join("")}</ul></section>` : "");
   const share = invite && `Gabung ke Relay biar AI kita bisa saling kirim konteks: ${invite.url}`;
-  return html(
-    page(
-      "Teman",
-      `${
-        invite
-          ? `<section class="panel invite"><h2>Undangan siap</h2><p>Untuk satu orang, berlaku ${LIMITS.inviteDays} hari. Begitu dibuka, kalian langsung terhubung.</p><div class="copyrow"><code id="inv">${esc(invite.url)}</code><button type="button" data-copy="inv">${I.copy}Salin</button></div><a class="btn quiet" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener noreferrer">Kirim lewat WhatsApp</a></section>`
-          : `<form method="post" action="/app/people" class="panel invite"><h2>Undang teman</h2><p>Buat tautan, kirim ke orangnya, selesai.</p><button name="do" value="invite">Buat tautan undangan</button></form>`
-      }
+  const main = `<h1>Teman</h1>${notes(error, flash)}<div class="two"><div>
 ${section("Ingin terhubung denganmu", links.incoming.map((p) => row(p, `Cocokkan kode ${esc(p.code)} lewat chat`, btn("reject", p.name, "Tolak") + btn("accept", p.name, "Terima", ""))))}
-${section("Terhubung", links.connected.map((p) => row(p, "", `<a class="btn quiet" href="/app/send?to=${esc(p.name)}">Kirim</a><details class="more"><summary aria-label="Pilihan untuk ${esc(p.name)}">···</summary>${btn("disconnect", p.name, "Putuskan", "danger")}</details>`)))}
+${links.connected.length ? section("Terhubung", links.connected.map((p) => row(p, "", `<details class="more"><summary>Putuskan</summary>${btn("disconnect", p.name, "Ya, putuskan", "danger")}</details><a class="btn quiet" href="/app/send?to=${esc(p.name)}">Kirim</a>`))) : `<section><h2>Terhubung</h2><p class="dim">Belum ada. Mulai dari satu undangan.</p></section>`}
 ${section("Menunggu jawaban", links.outgoing.map((p) => row(p, `Kode ${esc(p.code)}`, btn("disconnect", p.name, "Batalkan"))))}
-${section("Orang lain di kantor", others.map((p) => row(p, "", btn("connect", p.name, "Hubungkan"))))}`,
-      { me, nav: "people", error, flash }
-    ),
-    { status: error ? 400 : 200 }
-  );
+${section("Orang lain di kantor", others.map((p) => row(p, "", btn("connect", p.name, "Hubungkan"))))}</div>
+${
+  invite
+    ? `<section class="invite"><h2>Undangan siap</h2><p>Untuk satu orang, berlaku ${LIMITS.inviteDays} hari. Begitu ia bergabung, kalian langsung terhubung.</p><code id="inv">${esc(invite.url)}</code><div class="bar"><button type="button" data-copy="inv">${I.copy}Salin tautan</button><a class="btn quiet" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener noreferrer">Kirim lewat WhatsApp</a></div></section>`
+    : `<form method="post" action="/app/people" class="invite"><h2>Undang teman</h2><p>Buat tautan, kirim ke orangnya, selesai. Ia cukup mengisi nama panggilan.</p><button name="do" value="invite">Buat tautan undangan</button></form>`
+}</div>`;
+  return html(await app(env, me, "Teman", { nav: "people", main, peers: links.connected.map((p) => p.name) }), { status: error ? 400 : 200 });
 }
 
 async function settingsPage(env, me, { error, flash } = {}) {
@@ -320,23 +406,19 @@ async function settingsPage(env, me, { error, flash } = {}) {
   const { items } = await env.OAUTH_PROVIDER.listUserGrants(me, { limit: 50 });
   const apps = items
     .map(
-      (g) => `<li class="person"><span class="body"><strong>${esc(g.metadata?.client || "Aplikasi")}</strong><small>${g.scope.includes("relay:write") ? "Bisa membaca dan mengirim" : "Hanya membaca"}</small></span>
+      (g) => `<li><span class="body"><strong>${esc(g.metadata?.client || "Aplikasi")}</strong><small>${g.scope.includes("relay:write") ? "Bisa membaca dan mengirim" : "Hanya membaca"}</small></span>
 <form method="post" action="/app/settings"><input type="hidden" name="grant" value="${esc(g.id)}"><button name="do" value="revoke" class="quiet">Cabut izin</button></form></li>`
     )
     .join("");
-  return html(
-    page(
-      "Pengaturan",
-      `<h2>Hubungkan AI-mu</h2>${connectGuide(env)}
-${apps ? `<h2>AI yang terhubung</h2><ul class="feed">${apps}</ul>` : ""}
-<h2>Pemberitahuan</h2><form method="post" action="/app/settings" class="panel"><label>Webhook Slack atau Discord<input type="password" name="webhook" autocomplete="off" placeholder="${u.webhook ? "Aktif. Kosongkan lalu simpan untuk mematikan" : "https://hooks.slack.com/services/..."}"><small>Dapat pesan saat ada kiriman baru. Isinya tidak ikut dikirim.</small></label><button name="do" value="webhook" class="quiet">Simpan</button></form>
-<h2>Akun</h2><div class="guide"><details><summary>Ganti kunci akun</summary><p>Pakai kalau laptop atau kuncimu hilang. Semua perangkat dan AI yang terhubung langsung keluar.</p><form method="post" action="/app/settings"><button name="do" value="rotate" class="danger">Ganti kunci sekarang</button></form></details>
-<details><summary>Hapus akun</summary><p>Semua kiriman dan catatanmu ikut terhapus. Nama ini tidak bisa dipakai lagi.</p><form method="post" action="/app/settings"><label>Ketik <strong>${esc(me)}</strong> untuk melanjutkan<input name="confirm" autocomplete="off" autocapitalize="none"></label><button name="do" value="delete" class="danger">Hapus akun</button></form></details></div>
-<form method="post" action="/logout" class="logout"><button class="quiet">Keluar</button></form>`,
-      { me, nav: "settings", error, flash }
-    ),
-    { status: error ? 400 : 200 }
-  );
+  const set = (title, text, body) => `<section class="set"><div><h2>${title}</h2><p>${text}</p></div><div>${body}</div></section>`;
+  const main = `<h1>Pengaturan</h1>${notes(error, flash)}
+${set("Hubungkan AI-mu", "Sekali saja per AI. Setelah itu kirim dan cek inbox cukup lewat perintah biasa.", connectGuide(env))}
+${apps ? set("AI yang terhubung", "Cabut izin kalau sudah tidak dipakai.", `<ul class="rows">${apps}</ul>`) : ""}
+${set("Pemberitahuan", "Dapat pesan saat ada kiriman baru. Isinya tidak ikut dikirim.", `<form method="post" action="/app/settings"><label>Webhook Slack atau Discord<input type="password" name="webhook" autocomplete="off" placeholder="${u.webhook ? "Aktif. Kosongkan lalu simpan untuk mematikan" : "https://hooks.slack.com/services/..."}"></label><button name="do" value="webhook" class="quiet">Simpan</button></form>`)}
+${set("Akun", `Kamu masuk sebagai ${esc(me)}.`, `<div class="guide"><details><summary>Ganti kunci akun</summary><p>Pakai kalau laptop atau kuncimu hilang. Semua perangkat dan AI yang terhubung langsung keluar.</p><form method="post" action="/app/settings"><button name="do" value="rotate" class="danger">Ganti kunci sekarang</button></form></details>
+<details><summary>Hapus akun</summary><p>Semua kiriman dan catatanmu ikut terhapus. Nama ini tidak bisa dipakai lagi.</p><form method="post" action="/app/settings"><label>Ketik <strong>${esc(me)}</strong> untuk melanjutkan<input name="confirm" autocomplete="off" autocapitalize="none"></label><button name="do" value="delete" class="danger">Hapus akun</button></form></details></div>`)}
+<form method="post" action="/logout" class="only-m"><button class="quiet">Keluar</button></form>`;
+  return html(await app(env, me, "Pengaturan", { nav: "settings", main }), { status: error ? 400 : 200 });
 }
 
 async function revokeAllGrants(env, me) {
@@ -367,7 +449,7 @@ async function authorize(request, env) {
 <ul class="plain"><li>${d.clientDomain ? `Penerbit terverifikasi: <strong>${esc(d.clientDomain)}</strong>` : "Aplikasi mendaftarkan dirinya sendiri; <strong>namanya tidak terverifikasi</strong>"}</li>
 <li>Akses akan dikirim ke <strong>${esc(d.redirectHost)}</strong></li></ul>
 ${d.redirectIsLoopback ? '<p class="msg warn">Akses dikirim ke program di komputermu. Lanjutkan hanya kalau kamu baru saja memulai login dari program itu.</p>' : ""}
-<form method="post" action="/authorize" class="panel"><input type="hidden" name="handle" value="${esc(consent.handle)}">${d.scope.includes("offline_access") ? '<input type="hidden" name="offline" value="1">' : ""}
+<form method="post" action="/authorize"><input type="hidden" name="handle" value="${esc(consent.handle)}">${d.scope.includes("offline_access") ? '<input type="hidden" name="offline" value="1">' : ""}
 <label class="check"><input type="checkbox" checked disabled> Membaca kiriman untukmu</label>
 <label class="check"><input type="checkbox" name="write" value="1"${wantsWrite ? " checked" : ""}> Mengirim ke temanmu atas namamu</label>
 <div class="bar"><button name="decision" value="approve">Izinkan</button><button name="decision" value="deny" class="quiet">Tolak</button></div></form><p class="dim">Bukan kamu yang memulai? Tekan Tolak.</p>`
@@ -403,18 +485,6 @@ ${d.redirectIsLoopback ? '<p class="msg warn">Akses dikirim ke program di komput
     }
     throw e;
   }
-}
-
-async function sentPage(env, me, id) {
-  const h = Number.isSafeInteger(id) ? await loadCard(env, me, id) : null;
-  if (!h || h.from_owner !== me) return redirect("/app");
-  const who = h.to_owner ? cap(h.to_owner) : "semua temanmu";
-  const text = h.flags
-    ? `Kiriman ini ditandai otomatis (${esc(h.flags)}). ${h.to_owner ? who : "Tiap penerima"} perlu meninjaunya dulu sebelum AI-nya bisa membaca.`
-    : `AI ${who} sudah bisa membacanya. Tidak perlu kirim apa-apa lagi lewat chat.`;
-  return html(
-    page("Terkirim", `<div class="empty done"><span class="tick">${I.check}</span><h1>Terkirim ke ${who}</h1><p>${text}</p><div class="bar"><a class="btn" href="/app/send">Kirim lagi</a><a class="btn quiet" href="/app/card?id=${h.id}">Lihat kiriman</a></div></div>`, { me, nav: "send", hideTitle: true })
-  );
 }
 
 async function sendFor(env, me, q) {
@@ -489,7 +559,7 @@ async function post(request, env, ctx, path, auth) {
       if (action === "rotate") {
         const r = await acc.rotateToken(env, me);
         ctx.waitUntil(revokeAllGrants(env, me));
-        return html(page("Kunci akun diganti", `<p>Kunci lama sudah mati. Hubungkan ulang AI-mu dengan kunci baru.</p>${tokenBox(r.token)}<h2>Hubungkan lagi</h2>${connectGuide(env)}<a class="btn wide" href="/app">Buka inbox</a>`, { me }), {
+        return html(page("Kunci akun diganti", `<p>Kunci lama sudah mati. Hubungkan ulang AI-mu dengan kunci baru.</p><div class="two"><div>${tokenBox(r.token)}<a class="btn wide" href="/app">Buka inbox</a></div><section><h2>Hubungkan lagi</h2>${connectGuide(env)}</section></div>`, { cls: "wider" }), {
           headers: { "set-cookie": await acc.createSession(env, me, r.epoch) },
         });
       }
@@ -503,7 +573,7 @@ async function post(request, env, ctx, path, auth) {
       return settingsPage(env, me, { error: e.message });
     }
   }
-  return html(page("Tidak ditemukan", "", { me }), { status: 404 });
+  return html(page("Tidak ditemukan", `<p><a href="/app">Ke inbox</a></p>`), { status: 404 });
 }
 
 const asset = (body, type) => new Response(body, { headers: { "content-type": type, "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" } });
@@ -515,6 +585,7 @@ export async function handleWeb(request, env, ctx) {
   try {
     if (path === "/style.css") return asset(CSS, "text/css; charset=utf-8");
     if (path === "/app.js") return asset(JS, "text/javascript; charset=utf-8");
+    if (path === "/inter-tight.woff2") return new Response(FONT, { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
     if (path === "/robots.txt") return asset("User-agent: *\nDisallow: /\n", "text/plain");
     if (request.method !== "GET" && !isPost) throw new HttpError(405, "Metode tidak didukung.");
     if (isPost && ["/login", "/join", "/authorize"].includes(path)) await limited(env.RL_AUTH, `web:${clientIp(request)}`);
@@ -535,7 +606,7 @@ export async function handleWeb(request, env, ctx) {
       try {
         const u = await acc.signup(request, env, { name, invite: f.get("invite") });
         const hello = `<p class="lead">${u.inviter ? `Kamu sudah terhubung dengan <strong>${cap(u.inviter)}</strong>.` : "Akunmu siap."}</p>`;
-        return html(page(`Halo, ${u.name}`, `${hello}${tokenBox(u.token)}<h2>Pakai AI apa?</h2>${connectGuide(env)}<a class="btn wide" href="/app">Buka inbox</a>`, { me: u.name }), {
+        return html(page(`Halo, ${u.name}`, `${hello}<div class="two"><div>${tokenBox(u.token)}<a class="btn wide" href="/app">Buka inbox</a></div><section><h2>Pakai AI apa?</h2>${connectGuide(env)}</section></div>`, { cls: "wider" }), {
           status: 201,
           headers: { "set-cookie": await acc.createSession(env, u.name, u.epoch) },
         });
@@ -556,8 +627,8 @@ export async function handleWeb(request, env, ctx) {
       await limited(env.RL_USER, `web:${auth.owner}`);
       if (isPost) return await post(request, env, ctx, path, auth);
       if (path === "/app") return await inboxPage(env, auth.owner, ["semua", "terkirim"].includes(url.searchParams.get("v")) ? url.searchParams.get("v") : "");
-      if (path === "/app/card") return await cardPage(env, auth.owner, Number(url.searchParams.get("id")));
-      if (path === "/app/sent") return await sentPage(env, auth.owner, Number(url.searchParams.get("id")));
+      if (path === "/app/card") return await cardPage(env, auth.owner, Number(url.searchParams.get("id")), url.searchParams.get("v") === "semua" ? "semua" : "");
+      if (path === "/app/sent") return await cardPage(env, auth.owner, Number(url.searchParams.get("id")), "", true);
       if (path === "/app/send") return await sendFor(env, auth.owner, url.searchParams);
       if (path === "/app/people") return await peoplePage(env, auth.owner);
       if (path === "/app/settings") return await settingsPage(env, auth.owner);

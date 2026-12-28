@@ -171,6 +171,12 @@ r = await tool(B, "handoff_get", { id: heldIds[0] });
 ok("setelah diloloskan agent bisa membaca, dengan peringatan", !r.isError && /ditandai karena/.test(r.text), r.text);
 ok("C tidak bisa meloloskan kartu B", (await web("/app/card", { cookie: (await login(C)).cookie, form: { do: "release", id: String(heldIds[1]) } })).status === 400);
 
+const evil = "# Judul\n\n**tebal** `kode`\n\n- satu\n- <img src=x onerror=alert(1)>\n\n[klik](javascript:alert(1))\n\n**<script>x</script>**\n\n```\n</pre><script>y</script>\n```\n\n| <b>a</b> | $& |\n| c | d |";
+r = await web("/app/send", { cookie: sb.cookie, form: { to: an, text: evil } });
+r = await web(`/app/card?id=${r.headers.get("location")?.match(/id=(\d+)/)?.[1]}`, { cookie: sb.cookie });
+const shown = r.text.match(/<div class="detail">([\s\S]*?)<\/section>/)?.[1] || "";
+ok("markdown dirender", /<strong>tebal<\/strong>/.test(shown) && /<code>kode<\/code>/.test(shown) && /<li>satu<\/li>/.test(shown), shown);
+ok("markdown tidak membuka celah HTML", !/<(img|script|a|b)[\s>]/i.test(shown) && /javascript:alert/.test(shown), shown);
 const paste = "**Judul:** Kontrak API\nRingkasan: Login siap.\nFakta:\n- JWT dipakai | sumber: src/a.ts\nAsumsi:\n- expiry 15 menit\nDetail:\nKeputusan: bukan judul bagian\nbaris 2";
 r = await web("/app/send", { cookie: sb.cookie, form: { to: an, project: "toko", text: paste } });
 const sent = Number(r.headers.get("location")?.match(/^\/app\/sent\?id=(\d+)$/)?.[1]);

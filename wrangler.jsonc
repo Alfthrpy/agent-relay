@@ -1,4 +1,5 @@
 {
+  "rules": [{ "type": "Data", "globs": ["**/*.woff2"], "fallthrough": true }],
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "agent-relay",
   "main": "src/index.js",
