@@ -117,6 +117,20 @@ export async function listSent(env, me, limit = 50) {
   return results;
 }
 
+// Percakapan dengan satu teman, terbaru dulu. "*" berisi kiriman saya untuk semua koneksi.
+export async function listThread(env, me, peer, limit = 50) {
+  const { results } = await env.DB.prepare(
+    `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.title, h.summary, h.created_at, h.flags, ${QUARANTINED} AS quarantined,
+            EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = CASE WHEN h.from_owner = ?1 THEN h.to_owner ELSE ?1 END) AS is_read
+     FROM handoffs h
+     WHERE (h.from_owner = ?2 AND ${LINKED}) OR (h.from_owner = ?1 AND (h.to_owner = ?2 OR (?2 = '*' AND h.to_owner IS NULL)))
+     ORDER BY h.id DESC LIMIT ?3`
+  )
+    .bind(me, peer, limit)
+    .all();
+  return results;
+}
+
 // ---------- definisi tool ----------
 
 const listOfStrings = (description) => ({ type: "array", items: { type: "string", maxLength: LIMITS.item }, maxItems: LIMITS.items, description });

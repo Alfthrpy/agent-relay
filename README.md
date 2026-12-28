@@ -7,7 +7,7 @@ Server-nya MCP di Cloudflare Workers + D1.
 ## Pakai
 
 - **Lewat AI**: bilang "kirim konteks ini ke budi" atau "cek inbox relay".
-- **Lewat web**: buka Kirim, pilih teman, tempel teks atau pilih file `.md`, tekan Kirim. Formatnya bebas, sampai 60.000 karakter.
+- **Lewat web**: klik nama teman, tempel teks atau seret file `.md`, tekan Kirim. Formatnya bebas, sampai 60.000 karakter.
 - **Lewat terminal**: `npx -y github:Alfthrpy/agent-relay send budi catatan.md`
 
 ## Cara terhubung
