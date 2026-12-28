@@ -3,9 +3,10 @@
 import { AuthorizationError, CimdFetchError } from "@cloudflare/workers-oauth-provider";
 import { HttpError, LIMITS, NAME_RE, SETUP_CMD, SLUG, ToolError, ago, clientIp, limited, parseJson, readLimited } from "./lib.js";
 import * as acc from "./accounts.js";
-import { cardForAi, listCards, listSent, listThread, loadCard, markRead, releaseCard, runTool } from "./tools.js";
+import { cardForAi, listCards, listSent, listThread, loadCard, markRead, markSeen, releaseCard, runTool, seenMap } from "./tools.js";
 import { clean, oneLine } from "./safety.js";
 import { CSS, JS } from "./assets.js";
+import { signal } from "./signal.js";
 import { esc, excerpt, markdown } from "./markdown.js";
 import * as proj from "./projects.js";
 import { archivePage, archivedPage, decisionArgs, exportPage, homeProject, infoPage, newPage, pid, postProject, sendPage } from "./web-projects.js";
@@ -77,13 +78,15 @@ export const HELD = "Ditahan, perlu kamu tinjau";
 
 // Isi daftar kiri: project di atas, lalu satu baris per teman, yang paling baru dulu. "*" adalah kiriman untuk semua teman.
 export async function chats(env, me) {
-  const [links, groups, got, sent, unread] = await Promise.all([
+  const [links, groups, got, sent, fresh, seen] = await Promise.all([
     acc.describeLinks(env, me),
     proj.myProjects(env, me),
     listCards(env, me, { includeRead: true, limit: 100 }),
     listSent(env, me, 100),
     listCards(env, me, { limit: 99 }),
+    seenMap(env, me),
   ]);
+  const unread = fresh.filter((c) => c.id > (seen.get(c.project_id ? `p:${c.project_id}` : c.from_owner) || 0));
   const peers = links.connected.map((p) => p.name);
   const people = new Map(peers.map((name) => [name, { name, unread: 0, last: null }]));
   if (peers.length > 1) people.set("*", { name: "*", unread: 0, last: null });
@@ -262,10 +265,10 @@ export function bubble(c, me, who = "") {
   const fresh = !mine && !c.is_read ? '<span class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></span>' : "";
   const foot = `<span class="meta">${fresh}${stamp(c.created_at)}${state}</span>`;
   const from = who && `<span class="who">${who}</span>`;
-  if (c.quarantined) return `<li class="msgcard hold"><a href="/app/card?id=${c.id}">${from}<strong>${HELD}</strong><span class="snip">Isinya mencurigakan, jadi AI-mu belum bisa membacanya.</span>${foot}</a></li>`;
+  if (c.quarantined) return `<li class="msgcard hold" data-id="${c.id}"><a href="/app/card?id=${c.id}">${from}<strong>${HELD}</strong><span class="snip">Isinya mencurigakan, jadi AI-mu belum bisa membacanya.</span>${foot}</a></li>`;
   const file = docName(c) ? `<span class="fname">${I.file}${esc(docName(c))}</span>` : "";
   const snip = oneLine(c.summary) === oneLine(c.title) ? "" : `<span class="snip">${esc(oneLine(c.summary))}</span>`;
-  return `<li class="msgcard${mine ? " mine" : ""}"><a href="/app/card?id=${c.id}">${from}${file}<strong>${esc(oneLine(c.title))}</strong>${snip}${foot}</a></li>`;
+  return `<li class="msgcard${mine ? " mine" : ""}"${mine ? "" : ` data-id="${c.id}"`}><a href="/app/card?id=${c.id}">${from}${file}<strong>${esc(oneLine(c.title))}</strong>${snip}${foot}</a></li>`;
 }
 
 // to: { field, value, url, label } menentukan tujuan, orang (to) atau project (p).
@@ -454,7 +457,7 @@ async function settingsPage(env, me, { error, flash } = {}) {
   const main = `${bar("<h1>Pengaturan</h1>")}<div class="scroll"><div class="col">${notes(error, flash)}
 <h2>Hubungkan AI-mu</h2>${connectGuide(env)}
 ${apps ? `<h2 class="sep">AI yang terhubung</h2><ul class="rows">${apps}</ul>` : ""}
-<h2 class="sep">Pemberitahuan</h2><form method="post" action="/app/settings"><label>Webhook Slack atau Discord<span class="inrow"><input type="password" name="webhook" autocomplete="off" placeholder="${u.webhook ? "Aktif. Kosongkan lalu simpan untuk mematikan" : "https://hooks.slack.com/services/..."}"><button name="do" value="webhook" class="quiet">Simpan</button></span><small>Dapat pesan saat ada kiriman baru. Isinya tidak ikut dikirim.</small></label></form>
+<h2 class="sep">Pemberitahuan</h2><p id="notif" hidden><button type="button" class="quiet">Nyalakan notifikasi browser</button><small>Muncul saat ada kiriman baru dan tab Relay sedang tidak kamu buka.</small></p><form method="post" action="/app/settings"><label>Webhook Slack atau Discord<span class="inrow"><input type="password" name="webhook" autocomplete="off" placeholder="${u.webhook ? "Aktif. Kosongkan lalu simpan untuk mematikan" : "https://hooks.slack.com/services/..."}"><button name="do" value="webhook" class="quiet">Simpan</button></span><small>Dapat pesan saat ada kiriman baru. Isinya tidak ikut dikirim.</small></label></form>
 <h2 class="sep">Akun ${esc(me)}</h2><div class="guide"><details><summary>Ganti kunci akun</summary><p>Pakai kalau laptop atau kuncimu hilang. Semua perangkat dan AI yang terhubung langsung keluar.</p><form method="post" action="/app/settings"><button name="do" value="rotate" class="danger">Ganti kunci sekarang</button></form></details>
 <details><summary>Hapus akun</summary><p>Kiriman pribadi dan catatanmu ikut terhapus. Kiriman di project tetap tersimpan di project itu. Nama ini tidak bisa dipakai lagi.</p><form method="post" action="/app/settings"><label>Ketik <strong>${esc(me)}</strong> untuk melanjutkan<input name="confirm" autocomplete="off" autocapitalize="none"></label><button name="do" value="delete" class="danger">Hapus akun</button></form></details></div>
 <form method="post" action="/logout" class="out"><button class="quiet">Keluar</button></form></div></div>`;
@@ -573,6 +576,20 @@ async function post(request, env, ctx, path, auth) {
     if (h) await markRead(env, me, id);
     if (h?.project_id) return redirect(sendUrl(h.project_id));
     return redirect(h && h.from_owner !== me ? threadUrl(h.from_owner) : "/app");
+  }
+
+  if (path === "/app/seen") {
+    const q = new URLSearchParams((f.get("u") || "").split("?")[1] || "");
+    const t = q.get("t") || "";
+    const id = Number(f.get("id"));
+    if (q.has("p") && Number.isSafeInteger(id) && id > 0) {
+      const g = await proj.getProject(env, me, pid(q.get("p")));
+      if (await markSeen(env, me, `p:${g.id}`, id)) await signal(env, [me]);
+      return new Response(null, { status: 204, headers: SEC });
+    }
+    if (!NAME_RE.test(t) || !Number.isSafeInteger(id) || id < 1) throw new HttpError(400, "Percakapan tidak dikenal.");
+    if ((await acc.peersOf(env, me)).includes(t) && (await markSeen(env, me, t, id))) await signal(env, [me, t]);
+    return new Response(null, { status: 204, headers: SEC });
   }
 
   if (path === "/app/send") {

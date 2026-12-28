@@ -191,6 +191,7 @@ export async function deleteAccount(env, me, confirm) {
     ...projects.leaveStatements(env, me),
     env.DB.prepare("DELETE FROM links WHERE a = ? OR b = ?").bind(me, me),
     env.DB.prepare("DELETE FROM invites WHERE created_by = ?").bind(me),
+    env.DB.prepare("DELETE FROM seen WHERE name = ?1 OR chat = ?1").bind(me),
     env.DB.prepare("DELETE FROM web_sessions WHERE name = ?").bind(me),
     env.DB.prepare("DELETE FROM login_codes WHERE name = ?").bind(me),
     env.DB.prepare("DELETE FROM users WHERE name = ?").bind(me),
