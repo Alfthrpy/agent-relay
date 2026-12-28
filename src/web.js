@@ -75,6 +75,12 @@ export const stamp = (at) => `<time datetime="${esc(at)}">${ago(at)}</time>`;
 const tick = (read) => `<span class="tick${read ? " seen" : ""}" role="img" aria-label="${read ? "Dibaca" : "Terkirim"}" title="${read ? "Dibaca" : "Terkirim"}">${read ? I.read : I.sent}</span>`;
 export const HELD = "Ditahan, perlu kamu tinjau";
 
+// Grup yang masih kosong diurutkan menurut waktu dibuatnya, jadi grup baru langsung di atas.
+const newest = (a, b) => {
+  const [x, y] = [a, b].map((r) => r.last?.at || r.group?.created_at || "");
+  return x === y ? (b.last?.id || 0) - (a.last?.id || 0) : x < y ? 1 : -1;
+};
+
 // Satu baris per teman atau grup project, yang paling baru di atas. "*" adalah kiriman untuk semua teman.
 // key: nama teman, atau "p:<id>" untuk grup. Titik dua tidak pernah ada di nama orang.
 export async function chats(env, me) {
@@ -92,17 +98,16 @@ export async function chats(env, me) {
   for (const g of active) map.set(`p:${g.id}`, { key: `p:${g.id}`, group: g, unread: 0, last: null });
   // Kartu grup hanya untuk baris grupnya, tidak pernah ke baris orangnya atau "semua teman".
   const rowOf = (c, name) => map.get(c.project_id ? `p:${c.project_id}` : name);
-  const put = (row, c) => {
+  const put = (row, c, mine) => {
     if (!row || (row.last && c.id <= row.last.id)) return;
-    const mine = c.from_owner === me;
     const title = !mine && c.quarantined ? HELD : esc(oneLine(c.title));
     row.last = { id: c.id, at: c.created_at, text: mine ? `Kamu: ${title}` : row.group && title !== HELD ? `${cap(c.from_owner)}: ${title}` : title };
   };
-  for (const c of got) put(rowOf(c, c.from_owner), c);
-  for (const c of sent) put(rowOf(c, c.to_owner || "*"), c);
+  for (const c of got) put(rowOf(c, c.from_owner), c, false);
+  for (const c of sent) put(rowOf(c, c.to_owner || "*"), c, true);
   // Grup yang lama sepi bisa berada di luar 100 kartu terakhir.
   const quiet = active.map((g) => map.get(`p:${g.id}`)).filter((row) => !row.last);
-  await Promise.all(quiet.map(async (row) => (await proj.listProjectThread(env, me, row.group.id, 1)).forEach((c) => put(row, c))));
+  await Promise.all(quiet.map(async (row) => (await proj.listProjectThread(env, me, row.group.id, 1)).forEach((c) => put(row, c, c.from_owner === me))));
   let total = 0;
   for (const c of unread) {
     const row = rowOf(c, c.from_owner);
@@ -110,7 +115,7 @@ export async function chats(env, me) {
     row.unread++;
     total++;
   }
-  return { links, peers, groups, unread: total, rows: [...map.values()].sort((a, b) => (b.last?.id || 0) - (a.last?.id || 0)) };
+  return { links, peers, groups, unread: total, rows: [...map.values()].sort(newest) };
 }
 
 export function app(me, title, { data, current = "", main, focus = "main", status = 200 }) {
@@ -384,8 +389,8 @@ async function cardPage(env, me, id) {
   const from = !h.project_id ? (mine ? `Kamu ke ${name}` : `Dari ${name}`) : `${mine ? "Kamu" : name} ${group ? `di ${place}` : "di grup yang sudah kamu tinggalkan"}`;
   const back = !h.project_id ? threadUrl(to) : group ? groupUrl(group.id) : "/app";
   const head = (right) => bar(`<span class="from">${from}</span>${stamp(h.created_at)}`, right, back);
-  const readers = h.project_id ? (await proj.cardReaders(env, me, h.id)).filter((r) => r.name !== h.from_owner) : [];
-  const seen = h.project_id ? `<section class="seenby"><h2>Dibuka oleh</h2>${readers.length ? `<ul>${readers.map((r) => `<li>${r.name === me ? "Kamu" : cap(r.name)}${r.read_at ? stamp(r.read_at) : ""}</li>`).join("")}</ul>` : "<p>Belum ada yang membuka.</p>"}</section>` : "";
+  const readers = group ? (await proj.cardReaders(env, me, h.id)): [];
+  const seen = group ? `<section class="seenby"><h2>Dibuka oleh</h2>${readers.length ? `<ul>${readers.map((r) => `<li>${r.name === me ? "Kamu" : cap(r.name)}${r.read_at ? stamp(r.read_at) : ""}</li>`).join("")}</ul>` : "<p>Belum ada yang membuka.</p>"}</section>` : "";
   if (h.quarantined) {
     return app(me, "Kiriman ditahan", {
       data,
@@ -586,10 +591,12 @@ async function post(request, env, ctx, path, auth) {
         }
       });
       if (values.text.trim() || !docs.length) docs.unshift(parsePaste(values.text));
+      // Untuk grup, peers dikosongkan: kalau grupnya hilang di tengah jalan, kiriman gagal dan tidak jatuh ke semua koneksi.
+      const sender = { ...auth, defer: (p) => ctx.waitUntil(p), ...(group ? { peers: [] } : {}) };
       let last;
       let sent = 0;
       for (const d of docs) {
-        const r = await runTool(env, { ...auth, defer: (p) => ctx.waitUntil(p) }, "handoff_post", { ...d, ...base });
+        const r = await runTool(env, sender, "handoff_post", { ...d, ...base });
         if (r.isError) throw new ToolError(`${d.files ? `${d.files[0].path}: ` : ""}${r.text}${sent ? ` ${sent} kiriman sebelumnya sudah terkirim.` : ""}`);
         last = r.text.match(/#(\d+)/)[1];
         sent++;

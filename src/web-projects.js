@@ -1,6 +1,6 @@
 // Halaman grup project: percakapan, anggota, dan arsip.
 
-import { HttpError, parseJson } from "./lib.js";
+import { HttpError, LIMITS, parseJson } from "./lib.js";
 import * as proj from "./projects.js";
 import { oneLine } from "./safety.js";
 import { esc } from "./markdown.js";
@@ -61,7 +61,7 @@ export async function newPage(env, me, { title = "", picked = [], error } = {}) 
     data,
     current: "/project",
     status: error ? 400 : 200,
-    main: `${bar("<h1>Grup project baru</h1>")}<div class="scroll"><div class="col">${notes(error)}<form method="post" action="/app/project"><label>Nama project<input name="title" value="${esc(title)}" placeholder="mis. Toko Online" maxlength="60" autocomplete="off" required${title ? "" : " autofocus"}></label>
+    main: `${bar("<h1>Grup project baru</h1>")}<div class="scroll"><div class="col">${notes(error)}<form method="post" action="/app/project"><label>Nama project<input name="title" value="${esc(title)}" placeholder="mis. Toko Online" maxlength="${LIMITS.groupTitle}" autocomplete="off" required${title ? "" : " autofocus"}></label>
 ${friends ? `<fieldset><legend>Siapa saja yang ikut</legend><div class="picks">${friends}</div></fieldset>` : `<p class="dim">Belum ada teman yang bisa diajak. Kamu bisa menambahkannya nanti.</p>`}
 <button name="do" value="create">Buat grup</button></form></div></div>`,
   });
@@ -165,7 +165,7 @@ function sentence(e, me) {
   const target = who(e.target);
   switch (e.action) {
     case "sent":
-      return `${actor} mengirim ${e.card_id && e.card_title ? `<a href="/app/card?id=${Number(e.card_id)}">${esc(oneLine(e.card_title))}</a>` : "kiriman yang ditahan"}`;
+      return `${actor} mengirim <a href="/app/card?id=${Number(e.card_id)}">${e.card_title === "Kiriman ditahan" ? "sesuatu yang ditahan" : esc(oneLine(e.card_title))}</a>`;
     case "created":
       return `${actor} membuat grup ini`;
     case "member_added":
