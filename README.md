@@ -110,7 +110,7 @@ Deteksi pola tidak bisa menangkap semua prompt injection, dan model tetap bisa t
 ```sh
 npm install
 npx wrangler login
-npx wrangler d1 create agent-relay        # salin database_id ke wrangler.jsonc
+npx wrangler d1 create agent-relay-sin --location apac        # salin database_id ke wrangler.jsonc
 npx wrangler kv namespace create OAUTH_KV # salin id ke wrangler.jsonc
 # ganti PUBLIC_URL di wrangler.jsonc dengan alamat Worker-mu
 npm run migrate                           # selalu sebelum deploy

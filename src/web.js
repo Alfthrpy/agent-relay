@@ -1,9 +1,10 @@
 // Halaman web. HTML dirender di server, semua teks di-escape, tanpa inline script.
 
+import { waitUntil } from "cloudflare:workers";
 import { AuthorizationError, CimdFetchError } from "@cloudflare/workers-oauth-provider";
-import { HttpError, LIMITS, NAME_RE, SETUP_CMD, SLUG, ToolError, ago, clientIp, limited, parseJson, readLimited } from "./lib.js";
+import { HttpError, LIMITS, NAME_RE, SETUP_CMD, SLUG, ToolError, ago, clientIp, limited, nowIso, parseJson, readLimited } from "./lib.js";
 import * as acc from "./accounts.js";
-import { cardForAi, listCards, listSent, listThread, loadCard, markRead, markSeen, releaseCard, runTool, seenMap } from "./tools.js";
+import { cardForAi, listCards, listSent, listThread, loadCard, loadParent, markRead, markSeen, releaseCard, runTool, seenMap } from "./tools.js";
 import { clean, oneLine } from "./safety.js";
 import { CSS, JS } from "./assets.js";
 import { signal } from "./signal.js";
@@ -77,7 +78,7 @@ const tick = (read) => `<span class="tick${read ? " seen" : ""}" role="img" aria
 export const HELD = "Ditahan, perlu kamu tinjau";
 
 // Isi daftar kiri: project di atas, lalu satu baris per teman, yang paling baru dulu. "*" adalah kiriman untuk semua teman.
-export async function chats(env, me) {
+export async function chats(env, me, { opened = 0 } = {}) {
   const [links, groups, got, sent, fresh, seen] = await Promise.all([
     acc.describeLinks(env, me),
     proj.myProjects(env, me),
@@ -86,7 +87,8 @@ export async function chats(env, me) {
     listCards(env, me, { limit: 99 }),
     seenMap(env, me),
   ]);
-  const unread = fresh.filter((c) => c.id > (seen.get(c.project_id ? `p:${c.project_id}` : c.from_owner) || 0));
+  // opened: kartu yang sedang dibuka lewat permintaan ini, jadi tidak lagi dihitung.
+  const unread = fresh.filter((c) => (c.id !== opened || c.quarantined) && c.id > (seen.get(c.project_id ? `p:${c.project_id}` : c.from_owner) || 0));
   const peers = links.connected.map((p) => p.name);
   const people = new Map(peers.map((name) => [name, { name, unread: 0, last: null }]));
   if (peers.length > 1) people.set("*", { name: "*", unread: 0, last: null });
@@ -287,9 +289,10 @@ export const sentNote = (sent, name) => (sent ? `<p class="done ${sent.flags ? "
 export const threadBox = (url, list, after) => `<div class="scroll" id="scroll"><ol class="thread" id="thread" data-url="${esc(url)}">${list}</ol>${after}</div>`;
 
 async function threadPage(env, me, to, { focus = "main", sent, values, error, data } = {}) {
-  data ??= await chats(env, me);
+  const [loaded, found] = await Promise.all([data ?? chats(env, me), listThread(env, me, to)]);
+  data = loaded;
   if (!data.rows.some((c) => c.name === to)) return app(me, "Tambah teman", { data, current: "/people", main: addFriend(data, me), status: 404 });
-  const cards = (await listThread(env, me, to)).reverse();
+  const cards = found.reverse();
   const name = to === "*" ? "Semua teman" : cap(to);
   const menu = to === "*" ? "" : `<details class="more"><summary aria-label="Pilihan">Putuskan</summary>${personForm("disconnect", to, `Ya, putuskan ${cap(to)}`, "danger")}</details>`;
   const empty = `<li class="hello"><strong>${to === "*" ? "Kirim sekali, sampai ke semua teman." : `Kirim konteks pertamamu ke ${name}.`}</strong>Tempel teks atau file .md di bawah. Kalau AI-mu sudah terhubung, cukup bilang ke AI-mu: “kirim konteks ini ke ${to === "*" ? "semua" : esc(to)}”.</li>`;
@@ -304,13 +307,23 @@ async function threadPage(env, me, to, { focus = "main", sent, values, error, da
 
 // Halaman utama: project terbaru, atau percakapan terbaru kalau belum ada project. Tanpa teman, langsung langkah mulai.
 async function homePage(env, me, q) {
-  const data = await chats(env, me);
   const t = q.get("t");
   const p = q.get("p");
-  if (p != null) return q.get("v") === "kiriman" ? sendPage(env, me, pid(p), { data }) : homeProject(env, me, pid(p), { data });
+  const loading = chats(env, me);
+  if (p != null) return q.get("v") === "kiriman" ? sendPage(env, me, pid(p), { data: loading }) : homeProject(env, me, pid(p), { data: loading });
+  if (t != null && NAME_OR_ALL(t)) return threadOrStart(env, me, t, loading);
+  const data = await loading;
   if (!data.rows.length && !data.projects.length) return data.groups.length ? archivedPage(me, data, "list") : html(start(env, me, data));
   if (t == null && data.projects.length) return homeProject(env, me, data.projects[0].group.id, { data, focus: "list" });
   return threadPage(env, me, t ?? data.rows[0].name, { data, focus: t == null ? "list" : "main" });
+}
+
+// Percakapan yang diminta langsung: isinya diambil bersamaan dengan daftar kiri.
+const NAME_OR_ALL = (t) => t === "*" || NAME_RE.test(t);
+async function threadOrStart(env, me, t, loading) {
+  const [data, page] = await Promise.all([loading, threadPage(env, me, t, { data: loading })]);
+  if (data.rows.length || data.projects.length) return page;
+  return data.groups.length ? archivedPage(me, data, "list") : html(start(env, me, data));
 }
 
 // Layar pertama, selama belum punya teman: dua langkah dan contoh hasilnya.
@@ -374,13 +387,22 @@ ${h.detail ? `<section>${quoted ? "" : "<h2>Detail</h2>"}${raw ? `<div class="ra
   return { html, heads: md?.heads || [] };
 }
 
-async function cardPage(env, me, id) {
-  const h = Number.isSafeInteger(id) && id > 0 ? await loadCard(env, me, id) : null;
-  if (!h) return app(me, "Tidak ditemukan", { data: await chats(env, me), status: 404, main: `<div class="start"><h1>Kiriman tidak ditemukan</h1><p>Mungkin sudah dihapus, atau kamu tidak lagi terhubung dengan pengirimnya.</p></div>` });
+// peek: diambil lebih dulu oleh browser sebelum diklik, jadi belum boleh dihitung sebagai dibuka.
+async function cardPage(env, me, id, peek) {
+  const real = Number.isSafeInteger(id) && id > 0;
+  const [h, data, above, readers] = await Promise.all([
+    real ? loadCard(env, me, id) : null,
+    chats(env, me, { opened: peek ? 0 : id }),
+    real ? loadParent(env, me, id) : null,
+    real ? proj.cardReaders(env, me, id) : [],
+  ]);
+  if (!h) return app(me, "Tidak ditemukan", { data, status: 404, main: `<div class="start"><h1>Kiriman tidak ditemukan</h1><p>Mungkin sudah dihapus, atau kamu tidak lagi terhubung dengan pengirimnya.</p></div>` });
   const mine = h.from_owner === me;
   const to = h.project_id ? `p:${h.project_id}` : mine ? h.to_owner || "*" : h.from_owner;
-  if (!mine && !h.quarantined) await markRead(env, me, h.id);
-  const data = await chats(env, me);
+  if (!mine && !h.quarantined) {
+    if (!peek) waitUntil(markRead(env, me, h.id));
+    if (!readers.some((r) => r.name === me)) readers.push({ name: me, read_at: nowIso() });
+  }
   // Kartu sendiri tetap bisa dibuka setelah keluar dari project-nya.
   const group = h.project_id ? data.groups.find((g) => g.id === h.project_id) : null;
   const place = group && `<a href="${groupUrl(group.id)}">${esc(group.title)}</a>`;
@@ -389,9 +411,8 @@ async function cardPage(env, me, id) {
   const back = !h.project_id ? threadUrl(to) : group ? groupUrl(group.id) : "/app";
   const head = (right) => bar(`<span class="from">${from}</span>${stamp(h.created_at)}`, right, back);
   // Jawaban menunjuk ke pertanyaannya, supaya alasan sebuah keputusan bisa ditelusuri.
-  const parent = group && h.reply_to ? await loadCard(env, me, h.reply_to) : null;
+  const parent = group ? above : null;
   const asked = parent && !parent.quarantined ? `<p class="asked">Menjawab <a href="/app/card?id=${parent.id}">${esc(oneLine(parent.title))}</a></p>` : "";
-  const readers = group ? await proj.cardReaders(env, me, h.id) : [];
   const seen = group ? `<section class="seenby"><h2>Dibuka oleh</h2>${readers.length ? `<ul>${readers.map((r) => `<li>${r.name === me ? "Kamu" : cap(r.name)}${r.read_at ? stamp(r.read_at) : ""}</li>`).join("")}</ul>` : "<p>Belum ada yang membuka.</p>"}</section>` : "";
   if (h.quarantined) {
     return app(me, "Kiriman ditahan", {
@@ -700,15 +721,16 @@ async function post(request, env, ctx, path, auth) {
   return html(page("Tidak ditemukan", `<p><a href="/app">Ke halaman utama</a></p>`), { status: 404 });
 }
 
-const asset = (body, type) => new Response(body, { headers: { "content-type": type, "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" } });
+// Alamat berversi disimpan browser selamanya. Versi lain (saat pergantian rilis) hanya sebentar, supaya tidak tertukar.
+const asset = (body, type, current) => new Response(body, { headers: { "content-type": type, "cache-control": current ? "public, max-age=31536000, immutable" : "public, max-age=60", "x-content-type-options": "nosniff" } });
 
 export async function handleWeb(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
   const isPost = request.method === "POST";
   try {
-    if (path === "/style.css") return asset(CSS, "text/css; charset=utf-8");
-    if (path === "/app.js") return asset(JS, "text/javascript; charset=utf-8");
+    if (path === "/style.css") return asset(CSS, "text/css; charset=utf-8", url.search === `?v=${REV}`);
+    if (path === "/app.js") return asset(JS, "text/javascript; charset=utf-8", url.search === `?v=${REV}`);
     if (path === "/inter.woff2") return new Response(FONT, { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
     if (path === "/robots.txt") return asset("User-agent: *\nDisallow: /\n", "text/plain");
     if (request.method !== "GET" && !isPost) throw new HttpError(405, "Metode tidak didukung.");
@@ -751,7 +773,7 @@ export async function handleWeb(request, env, ctx) {
       await limited(env.RL_USER, `web:${auth.owner}`);
       if (isPost) return await post(request, env, ctx, path, auth);
       if (path === "/app") return await homePage(env, auth.owner, url.searchParams);
-      if (path === "/app/card") return await cardPage(env, auth.owner, Number(url.searchParams.get("id")));
+      if (path === "/app/card") return await cardPage(env, auth.owner, Number(url.searchParams.get("id")), request.headers.has("x-relay-peek"));
       if (path === "/app/file") return await filePage(env, auth.owner, Number(url.searchParams.get("id")));
       if (path === "/app/sent") return await sentPage(env, auth.owner, Number(url.searchParams.get("id")));
       if (path === "/app/send") return await sendFor(env, auth.owner, url.searchParams);

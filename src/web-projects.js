@@ -13,14 +13,17 @@ const size = (g) => `${g.members.length} orang`;
 const cardLink = (id, title, held) => `<a href="/app/card?id=${Number(id)}">${held ? HELD : esc(oneLine(title))}</a>`;
 
 // Bukan anggota, sudah dikeluarkan, atau alamatnya salah: semuanya terlihat sama.
-async function find(env, me, id) {
+async function or404(run) {
   try {
-    return id ? await proj.getProject(env, me, id) : null;
+    return await run();
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) return null;
     throw e;
   }
 }
+const find = (env, me, id) => or404(() => proj.getProject(env, me, id));
+// Daftar project di chats() hanya berisi project yang saya ikuti.
+const groupOf = (data, id) => data.groups.find((g) => g.id === id);
 const missing = (me, data) =>
   app(me, "Project tidak ditemukan", { data, status: 404, main: `${bar("<h1>Project tidak ditemukan</h1>")}<div class="start"><p>Mungkin kamu sudah tidak menjadi anggotanya.</p></div>` });
 
@@ -43,10 +46,13 @@ const answer = (q) => `<a class="btn quiet" href="/app/send?reply=${Number(q.id)
 // ---------- ringkasan: apa yang menunggu, apa yang sudah diputuskan ----------
 
 export async function homeProject(env, me, id, { data, focus = "main" } = {}) {
-  data ??= await chats(env, me);
-  const g = await find(env, me, id);
+  // data boleh berupa promise: semua diambil sekaligus, keanggotaan diperiksa sebelum apa pun ditampilkan.
+  const [loaded, rows] = await Promise.all([data ?? chats(env, me), id ? proj.overviewRows(env, me, id) : null]);
+  data = loaded;
+  const g = groupOf(data, id);
   if (!g) return missing(me, data);
-  const [o, brief] = await Promise.all([proj.projectOverview(env, me, id), proj.projectBrief(env, me, id)]);
+  const o = { ...rows, question_count: g.question_count };
+  const brief = proj.briefText(me, g, rows);
   const open = !g.archived_at;
   const head = (label, n) => `<h2>${label}${n ? `<span>${n}</span>` : ""}</h2>`;
   const all = (n, shown, tab, what) => (n > shown ? `<p class="more-of"><a href="${esc(archiveUrl(id, { tab }))}">Semua ${n} ${what}</a></p>` : "");
@@ -91,10 +97,11 @@ export function decisionArgs(text) {
 }
 
 export async function sendPage(env, me, id, { data, sent, values = {}, error } = {}) {
-  data ??= await chats(env, me);
-  const g = await find(env, me, id);
+  const [all, rows] = await Promise.all([data ?? chats(env, me), id ? proj.threadRows(env, me, id) : []]);
+  data = all;
+  const g = groupOf(data, id);
   if (!g) return missing(me, data);
-  const cards = (await proj.listProjectThread(env, me, id)).reverse();
+  const cards = rows.reverse();
   // Nama hanya saat pengirimnya berganti. Pertanyaan dan jawaban selalu disebut, karena itu yang menentukan isi Ringkasan.
   const who = (c, i) => {
     const mine = c.from_owner === me;
@@ -139,7 +146,8 @@ ${friends ? `<fieldset><legend>Siapa saja yang ikut</legend><div class="picks">$
 export async function infoPage(env, me, p, { error } = {}) {
   if (p == null) return newPage(env, me);
   const id = pid(p);
-  const [data, g] = await Promise.all([chats(env, me), find(env, me, id)]);
+  const data = await chats(env, me);
+  const g = groupOf(data, id);
   if (!g) return missing(me, data);
   const owner = g.role === "owner";
   const open = !g.archived_at;
@@ -267,12 +275,13 @@ function fileNames(c) {
 
 export async function archivePage(env, me, q, zone) {
   const id = pid(q.get("p"));
-  const [data, g] = await Promise.all([chats(env, me), find(env, me, id)]);
-  if (!g) return missing(me, data);
   const tab = Object.hasOwn(TABS, q.get("tab") || "") ? q.get("tab") : "documents";
   const query = oneLine(q.get("q") || "").slice(0, 100);
   const before = /^\d{1,15}$/.test(q.get("before") || "") ? Number(q.get("before")) : null;
-  const { items, next } = await proj.projectArchive(env, me, id, { tab, q: query, before });
+  const [data, found] = await Promise.all([chats(env, me), or404(() => proj.projectArchive(env, me, id, { tab, q: query, before }))]);
+  const g = found && groupOf(data, id);
+  if (!g) return missing(me, data);
+  const { items, next } = found;
   const cal = calendar(zone);
   const open = !g.archived_at;
   const item = (main, small, right = "", cls = "") => `<li${cls && ` class="${cls}"`}><span class="body">${main}${small ? `<small>${small}</small>` : ""}</span>${right}</li>`;

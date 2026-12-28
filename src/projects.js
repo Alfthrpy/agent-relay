@@ -224,8 +224,10 @@ const FILED = "(h.detail IS NOT NULL OR h.files IS NOT NULL)";
 const DECISIONS = `handoffs h JOIN json_each(h.decisions) d LEFT JOIN decision_replacements dr ON dr.card_id = h.id AND dr.idx = d.key LEFT JOIN handoffs rep ON rep.id = dr.by_card
   WHERE h.project_id = ?2 AND h.decisions IS NOT NULL AND NOT ${QUARANTINED}`;
 
-async function overview(env, me, p) {
-  const sql = (s) => env.DB.prepare(s).bind(me, p.id);
+// Tanpa pemeriksaan anggota, supaya halaman web bisa mengambilnya bersamaan dengan daftar project.
+// Pemanggil WAJIB membuang hasilnya kalau project ini tidak ada di myProjects.
+export async function overviewRows(env, me, id) {
+  const sql = (s) => env.DB.prepare(s).bind(me, id);
   const [questions, decisions, dn, documents, fn] = await env.DB.batch([
     // Yang paling lama menunggu dulu.
     sql(`SELECT h.id, h.title, h.from_owner, h.created_at FROM handoffs h WHERE h.project_id = ?2 AND ${OPEN_QUESTION} ORDER BY h.id LIMIT 50`),
@@ -236,7 +238,6 @@ async function overview(env, me, p) {
   ]);
   return {
     questions: questions.results,
-    question_count: p.question_count,
     decisions: decisions.results,
     decision_count: dn.results[0].n,
     documents: documents.results,
@@ -244,12 +245,18 @@ async function overview(env, me, p) {
   };
 }
 
-export const projectOverview = async (env, me, id) => overview(env, me, await getProject(env, me, id));
+export async function projectOverview(env, me, id) {
+  const p = await getProject(env, me, id);
+  return { ...(await overviewRows(env, me, p.id)), question_count: p.question_count };
+}
 
 // Keadaan project dalam satu teks untuk AI: dipakai tool project_brief dan tombol salin di web.
 export async function projectBrief(env, me, id) {
   const p = await getProject(env, me, id);
-  const o = await overview(env, me, p);
+  return briefText(me, p, await overviewRows(env, me, p.id));
+}
+
+export function briefText(me, p, o) {
   const section = (label, rows, total, empty) => {
     if (!rows.length) return `${label}: ${empty}`;
     const more = total > rows.length ? [`${total - rows.length} lainnya tidak ditampilkan; cari dengan search`] : [];
@@ -258,7 +265,7 @@ export async function projectBrief(env, me, id) {
   const day = (r) => `${r.from_owner}, ${r.created_at.slice(0, 10)}`;
   const body = [
     `Judul: ${p.title}`,
-    section("Pertanyaan belum dijawab", o.questions.map((q) => `#${q.id} ${q.from_owner}, ${ago(q.created_at)}: ${oneLine(q.title)}`), o.question_count, "tidak ada"),
+    section("Pertanyaan belum dijawab", o.questions.map((q) => `#${q.id} ${q.from_owner}, ${ago(q.created_at)}: ${oneLine(q.title)}`), p.question_count, "tidak ada"),
     section("Keputusan yang berlaku", o.decisions.map((d) => `#${d.card_id} index ${d.index}, ${day(d)}: ${oneLine(d.text)}`), o.decision_count, "belum ada"),
     section(
       "Dokumen terbaru",
@@ -297,14 +304,18 @@ export async function decisionLinks(env, me, cardId) {
 // ---------- percakapan dan arsip ----------
 
 export async function listProjectThread(env, me, id, limit = 50) {
-  const p = await getProject(env, me, id);
+  return threadRows(env, me, (await getProject(env, me, id)).id, limit);
+}
+
+// Tanpa pemeriksaan anggota; aturannya sama dengan overviewRows.
+export async function threadRows(env, me, id, limit = 50) {
   const { results } = await env.DB.prepare(
     `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.project_id, h.title, h.summary, h.created_at, h.flags, h.files, ${QUARANTINED} AS quarantined,
             ${READ_COUNT} AS read_count,
             CASE WHEN h.from_owner = ?1 THEN ${ALL_READ} ELSE (EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = ?1) OR ${seenBy("?1")}) END AS is_read
      FROM handoffs h WHERE h.project_id = ?2 ORDER BY h.id DESC LIMIT ?3`
   )
-    .bind(me, p.id, limit)
+    .bind(me, id, limit)
     .all();
   return results;
 }
@@ -313,13 +324,13 @@ export async function listProjectThread(env, me, id, limit = 50) {
 const cursor = (ts, id, kind) => `(CAST(strftime('%s', ${ts}) AS INTEGER) * 4000000 + ${kind} * 2000000 + ${id} % 2000000)`;
 
 export async function projectArchive(env, me, id, { tab = "documents", q = "", before = null } = {}) {
-  const p = await getProject(env, me, id);
+  const member = getProject(env, me, id); // jalan bersamaan dengan pencariannya
   const text = typeof q === "string" ? oneLine(q).slice(0, 200) : "";
   const at = Number(before);
   const from = before != null && Number.isSafeInteger(at) && at > 0 ? at : null;
   // Isi kartu karantina tidak ikut dicari.
   const has = (...cols) => `(?3 = '' OR ${cols.map((c) => `instr(lower(coalesce(${c}, '')), lower(?3)) > 0`).join(" OR ")})`;
-  const run = async (sql) => (await env.DB.prepare(sql).bind(me, p.id, text, from, PAGE + 1).all()).results;
+  const run = async (sql) => (await Promise.all([env.DB.prepare(sql).bind(me, Number(id) || 0, text, from, PAGE + 1).all(), member]))[0].results;
 
   let rows;
   let next = (r) => r.id;

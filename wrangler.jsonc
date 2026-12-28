@@ -14,11 +14,13 @@
     // "invite" = daftar butuh undangan. "open" = siapa saja (hanya untuk uji lokal).
     "SIGNUP_MODE": "invite"
   },
+  // Database ada di Singapura. Server dijalankan di sebelahnya, jadi satu halaman hanya sekali menempuh jarak jauh.
+  "placement": { "region": "aws:ap-southeast-1" },
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "agent-relay",
-      "database_id": "ec632628-986d-4b66-8308-f4527b3e78fd",
+      "database_name": "agent-relay-sin",
+      "database_id": "21a5d566-83fd-4ef1-9e38-624ba45e95ce",
       "migrations_dir": "migrations"
     }
   ],

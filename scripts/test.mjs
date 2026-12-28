@@ -11,7 +11,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-test-"));
 const wrangler = path.join("node_modules", "wrangler", "bin", "wrangler.js");
 const env = { ...process.env, WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true", CI: "1" };
 
-const mig = spawnSync(process.execPath, [wrangler, "d1", "migrations", "apply", "agent-relay", "--local", "--persist-to", dir], { env, encoding: "utf8" });
+const mig = spawnSync(process.execPath, [wrangler, "d1", "migrations", "apply", "agent-relay-sin", "--local", "--persist-to", dir], { env, encoding: "utf8" });
 if (mig.status) {
   console.error(mig.stdout, mig.stderr);
   process.exit(1);
@@ -38,7 +38,7 @@ try {
   code = 0;
   for (const f of ["security-test.mjs", "smoke-test.mjs", "projects-test.mjs", "cli-test.mjs"]) {
     console.log(`\n=== ${f}`);
-    const status = spawnSync(process.execPath, [path.join("scripts", f)], { stdio: "inherit", env: testEnv }).status ?? 1;
+    const status = spawnSync(process.execPath, ["--import", "./scripts/workers-stub.mjs", path.join("scripts", f)], { stdio: "inherit", env: testEnv }).status ?? 1;
     code ||= status;
   }
 } catch (e) {

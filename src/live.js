@@ -5,6 +5,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { HttpError, limited } from "./lib.js";
 import { authenticateSession } from "./accounts.js";
+import { live } from "./signal.js";
 
 const MAX_TABS = 12;
 
@@ -52,5 +53,5 @@ export async function openLive(request, env) {
   const auth = await authenticateSession(request, env);
   if (!auth) throw new HttpError(401, "Sesi habis.");
   await limited(env.RL_OAUTH, `live:${auth.owner}`);
-  return env.LIVE.getByName(auth.owner).fetch(request);
+  return live(env, auth.owner).fetch(request);
 }

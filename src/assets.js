@@ -205,23 +205,160 @@ export const JS = `(() => {
     look();
     offer();
   };
-  const mount = (d, opts) => {
-    document.title = d.title;
+  // Pasang halaman baru. Daftar kiri tidak dibongkar, jadi tidak berkedip dan posisinya tetap.
+  // cached: isinya dari simpanan, jadi angka di daftar kiri yang sekarang lebih baru.
+  let shown = document.querySelector("main")?.innerHTML; // isi asli dari server, untuk tahu apakah ada yang berubah
+  const mark = (scope, isHere) => {
+    for (const a of document.querySelectorAll(scope + " a")) isHere(a) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  };
+  const mount = (d, { cached, ...opts } = {}) => {
+    const unread = /^\\(\\d+\\) /;
+    document.title = cached ? (unread.exec(document.title)?.[0] || "") + d.title.replace(unread, "") : d.title;
     document.body.className = d.body.className;
-    document.body.replaceChildren(...d.body.childNodes);
+    shown = d.querySelector("main")?.innerHTML;
+    const side = document.querySelector("body > .side");
+    const next = d.querySelector("body > .side");
+    if (side && next) {
+      if (!cached) {
+        clock(next);
+        swap("people", d, true);
+      }
+      const here = new Set([...next.querySelectorAll("a[aria-current]")].map((a) => a.getAttribute("href")));
+      mark(".side", (a) => here.has(a.getAttribute("href")));
+      const nodes = [...d.body.childNodes];
+      const i = nodes.indexOf(next);
+      for (const n of [...document.body.childNodes]) if (n !== side) n.remove();
+      side.before(...nodes.slice(0, i));
+      side.after(...nodes.slice(i + 1));
+    } else document.body.replaceChildren(...d.body.childNodes);
     ready(opts);
+    warm();
   };
 
+  // ---------- simpanan halaman ----------
+  // Hanya di memori tab ini, hilang saat tab ditutup atau keluar. Yang tampil dari simpanan selalu dicocokkan lagi dengan server.
+  const pages = new Map(); // alamat -> { html, at }
+  const flying = new Map();
+  let era = 0;
+  const keyOf = (url) => {
+    const u = new URL(url, location.href);
+    return u.pathname + u.search;
+  };
+  const stash = (url, html) => {
+    const k = keyOf(url);
+    pages.delete(k);
+    pages.set(k, { html, at: Date.now() });
+    if (pages.size > 60) pages.delete(pages.keys().next().value);
+  };
+  const stored = (url) => {
+    const p = pages.get(keyOf(url));
+    return p && Date.now() - p.at < 18e5 ? p : null;
+  };
+  const wipe = () => {
+    era++;
+    pages.clear();
+    flying.clear();
+  };
+  // Lupakan semua halaman milik satu percakapan atau project.
+  const forget = (url) => {
+    const about = (k) => ["p", "t"].map((n) => new URL(k, location.href).searchParams.get(n)).join("|");
+    const id = about(url);
+    era++;
+    flying.clear();
+    for (const k of [...pages.keys()]) if (about(k) === id) pages.delete(k);
+  };
+  // Ambil lebih dulu. Server tidak menghitungnya sebagai "sudah dibuka".
+  const fetchAhead = (url) => {
+    const k = keyOf(url);
+    if (stored(url) || !inApp(new URL(url, location.href)) || k.startsWith("/app/sent")) return null;
+    if (flying.has(k)) return flying.get(k);
+    const mine = era;
+    const job = fetch(url, { headers: { "x-relay-peek": "1" } })
+      .then(async (r) => {
+        const html = await r.text();
+        if (r.ok && !r.redirected && mine === era) stash(url, html);
+      })
+      .catch(() => {})
+      .finally(() => flying.get(k) === job && flying.delete(k));
+    flying.set(k, job);
+    return job;
+  };
+  // Saat halaman sudah tenang: tab project ini, percakapan di kiri, lalu beberapa kiriman terakhir.
+  let warming = 0;
+  const warm = () => {
+    clearTimeout(warming);
+    warming = setTimeout(async () => {
+      if (document.hidden || navigator.connection?.saveData || !document.body.classList.contains("app")) return;
+      const pick = (sel, n) => [...document.querySelectorAll(sel)].slice(0, n).map((a) => a.href);
+      const cards = [...document.querySelectorAll("#thread a[href^='/app/card']")].slice(-3).map((a) => a.href);
+      const urls = [...new Set([...pick(".tabs a", 6), ...pick("#people a.chat", 6), ...pick("#live a[href^='/app/card']", 4), ...cards])];
+      const mine = turn;
+      await Promise.all([0, 1, 2].map(async () => {
+        while (urls.length && mine === turn) await fetchAhead(urls.shift());
+      }));
+    }, 250);
+  };
+  // Niat mengklik sudah terlihat sebelum kliknya: penunjuk berhenti di tautan, atau jari menyentuh layar.
+  let aim = 0;
+  const target = (e) => {
+    const a = e.target.closest?.("a[href]");
+    return a && !a.target && !a.hasAttribute("download") && document.body.classList.contains("app") && inApp(new URL(a.href)) ? a.href : null;
+  };
+  document.addEventListener("pointerover", (e) => {
+    clearTimeout(aim);
+    const url = target(e);
+    if (url) aim = setTimeout(fetchAhead, 50, url);
+  });
+  document.addEventListener("pointerdown", (e) => {
+    const url = target(e);
+    if (url) fetchAhead(url);
+  });
+
+  // ---------- buka halaman ----------
   let turn = 0;
   const bar = (on) => document.documentElement.classList.toggle("busy", on);
+  const place = (d, to, { push, ...opts }) => {
+    // Teman lain, lampiran lain: file yang belum terkirim jangan ikut pindah.
+    if (d.getElementById("thread")?.dataset.url !== threadKey()) picked = [];
+    if (push && to !== location.href) history.pushState(null, "", to);
+    mount(d, opts);
+    document.querySelector("main h1")?.closest("main").setAttribute("tabindex", "-1");
+  };
   const visit = async (url, { push = true, form, keep } = {}) => {
     const mine = ++turn;
-    const slow = setTimeout(() => bar(true), 180);
     remember();
+    if (!form) {
+      const k = keyOf(url);
+      // Tandai tujuan saat itu juga, supaya klik selalu terasa.
+      for (const scope of ["#people", ".tabs"]) {
+        const links = [...document.querySelectorAll(scope + " a")];
+        if (links.some((a) => a.getAttribute("href") === k)) mark(scope, (a) => a.getAttribute("href") === k);
+      }
+    }
+    const slow = setTimeout(() => bar(true), 180);
+    let hit = null;
     try {
+      if (!form) {
+        if (!stored(url)) await flying.get(keyOf(url));
+        if (mine !== turn) return;
+        hit = stored(url);
+        const d = hit && parse(hit.html);
+        if (d && soft(d)) {
+          bar(false);
+          clearTimeout(slow);
+          place(d, new URL(url, location.href).href, { push, keep, cached: true });
+          push = false;
+          // Baru saja diambil: cukup. Kiriman tetap dibuka sungguhan supaya tercatat sudah dibaca.
+          if (Date.now() - hit.at < 2000 && !keyOf(url).startsWith("/app/card")) return;
+        } else hit = null;
+      }
+      const born = era;
       const res = await fetch(url, form ? { method: "POST", body: form } : {});
-      const d = parse(await res.text());
+      const html = await res.text();
+      if (form) wipe();
+      else if (res.ok && !res.redirected && born === era) stash(url, html);
       if (mine !== turn) return;
+      const d = parse(html);
       if (!soft(d)) {
         // Halaman lain (login, kunci baru, versi baru): GET dibuka biasa, hasil POST dipasang apa adanya.
         if (!form || res.redirected) return void (location.href = res.redirected ? res.url : url);
@@ -230,15 +367,12 @@ export const JS = `(() => {
         document.body.replaceChildren(...d.body.childNodes);
         return void ready();
       }
-      // Teman lain, lampiran lain: file yang belum terkirim jangan ikut pindah.
-      if (d.getElementById("thread")?.dataset.url !== threadKey()) picked = [];
-      const to = form && !res.redirected ? location.href : res.url;
-      if (push && to !== location.href) history.pushState(null, "", to);
-      mount(d, { keep });
-      document.querySelector("main h1")?.closest("main").setAttribute("tabindex", "-1");
+      if (hit && res.ok && !res.redirected) return void (html === hit.html || apply(d, true));
+      if (!res.ok) pages.delete(keyOf(url));
+      place(d, form && !res.redirected ? location.href : res.url, { push: push || res.redirected, keep });
     } catch {
       if (mine === turn && form) alert("Koneksi terputus. Coba lagi.");
-      else if (mine === turn) location.href = url;
+      else if (mine === turn && !hit) location.href = url;
     } finally {
       clearTimeout(slow);
       if (mine === turn) bar(false);
@@ -330,7 +464,9 @@ export const JS = `(() => {
         const d = parse(await res.text());
         if (!res.ok || !d.body.classList.contains("app")) return fail(d.querySelector(".msg.err, main p")?.textContent || "Belum terkirim. Coba lagi.");
         ghosts.forEach((g) => g.remove());
+        forget(key);
         if (threadKey() !== key) return refresh();
+        warm();
         clock(d);
         swap("people", d);
         swap("thread", d);
@@ -351,7 +487,7 @@ export const JS = `(() => {
   };
 
   // ---------- pembaruan langsung ----------
-  const swap = (id, next) => {
+  const swap = (id, next, force) => {
     const a = $(id);
     const b = next.getElementById(id);
     if (!a || !b) return;
@@ -360,7 +496,7 @@ export const JS = `(() => {
     const at = a.contains(document.activeElement) ? document.activeElement : null;
     const href = at && at.getAttribute("href");
     // Tombol atau isian yang sedang dipakai jangan diganggu. Fokus tautan dikembalikan ke tautan yang sama.
-    if (a.innerHTML !== b.innerHTML && (!at || href)) {
+    if (a.innerHTML !== b.innerHTML && (force || !at || href)) {
       a.replaceChildren(...b.childNodes);
       if (href) [...a.querySelectorAll("a")].find((x) => x.getAttribute("href") === href)?.focus({ preventScroll: true });
     }
@@ -374,8 +510,14 @@ export const JS = `(() => {
     if (!id || document.hidden || !t.offsetParent || seen.get(t.dataset.url) >= id) return;
     seen.set(t.dataset.url, id);
     const row = document.querySelector('#people [aria-current] b');
+    if (row) {
+      const n = Number(/^\\((\\d+)\\) /.exec(document.title)?.[1] || 0) - Number(row.textContent);
+      document.title = (n > 0 ? "(" + n + ") " : "") + document.title.replace(/^\\(\\d+\\) /, "");
+      row.closest("a").classList.remove("new");
+      row.remove();
+    }
     fetch("/app/seen", { method: "POST", body: new URLSearchParams({ u: t.dataset.url, id }) }).then(
-      (r) => r.ok && row?.remove(),
+      (r) => r.ok || seen.delete(t.dataset.url),
       () => seen.delete(t.dataset.url)
     );
   };
@@ -412,6 +554,42 @@ export const JS = `(() => {
   };
   document.addEventListener("visibilitychange", look);
 
+  // Pasang isi terbaru ke halaman yang sedang tampil tanpa mengganggu yang sedang dikerjakan.
+  // same: next adalah halaman ini juga, bukan hanya sumber daftar kirinya.
+  const apply = (next, same) => {
+    if ($("thread") && !$("send") !== !next.getElementById("send")) {
+      // Project baru saja diarsipkan atau dibuka lagi: kotak kirimnya ikut berubah.
+      remember();
+      return mount(next, { keep: true });
+    }
+    const main = next.querySelector("main");
+    const fresh = main?.innerHTML;
+    clock(next);
+    const unread = /^\\(\\d+\\) /.exec(next.title)?.[0] || "";
+    document.title = unread + document.title.replace(/^\\(\\d+\\) /, "");
+    const box = $("scroll");
+    const bottom = box && $("thread") && box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    const now = document.querySelector("#people [aria-current]")?.getAttribute("href");
+    for (const a of next.querySelectorAll("#people a")) a.getAttribute("href") === now ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+    notify(counts(), next);
+    swap("people", next);
+    if (same && !$("thread") && !$("live")) {
+      const old = document.querySelector("main");
+      const using = old.querySelector("details[open]") || old.contains(document.activeElement) || (getSelection().toString() && old.contains(getSelection().anchorNode));
+      if (fresh !== shown && !using) {
+        const top = old.querySelector(".scroll")?.scrollTop;
+        old.replaceChildren(...main.childNodes);
+        shown = fresh;
+        if (top) old.querySelector(".scroll").scrollTop = top;
+        offer();
+      }
+    }
+    swap("thread", next);
+    swap("live", next);
+    if (bottom) box.scrollTop = box.scrollHeight;
+    look();
+  };
+
   let busy = false;
   let again = false;
   const refresh = async () => {
@@ -422,32 +600,24 @@ export const JS = `(() => {
     try {
       const res = src && (await fetch(src));
       if (res && res.redirected && new URL(res.url).pathname === "/login") location.href = "/login";
-      else if (res && res.status === 404 && at === turn) visit("/app"); // tidak lagi punya akses ke halaman ini
+      else if (res && res.status === 404 && at === turn) wipe(), visit("/app"); // tidak lagi punya akses ke halaman ini
       else if (res && res.ok) {
-        const next = parse(await res.text());
+        const html = await res.text();
+        const next = parse(html);
         // Pengguna sudah pindah halaman selagi menunggu.
         if (at === turn) {
-          clock(next);
           if ($("first")) {
             const asks = (root) => root.querySelectorAll(".ask").length;
             if (next.body.classList.contains("app") || asks(next) > asks(document)) location.href = "/app";
-          } else if ($("thread") && !$("send") !== !next.getElementById("send")) {
-            // Project baru saja diarsipkan atau dibuka lagi: kotak kirimnya ikut berubah.
-            remember();
-            mount(next, { keep: true });
           } else {
-            const unread = /^\\(\\d+\\) /.exec(next.title)?.[0] || "";
-            document.title = unread + document.title.replace(/^\\(\\d+\\) /, "");
-            const box = $("scroll");
-            const bottom = box && $("thread") && box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-            const now = document.querySelector("#people [aria-current]")?.getAttribute("href");
-            for (const a of next.querySelectorAll("#people a")) a.getAttribute("href") === now ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
-            notify(counts(), next);
-            swap("people", next);
-            swap("thread", next);
-            swap("live", next);
-            if (bottom) box.scrollTop = box.scrollHeight;
-            look();
+            const rows = (root) => new Map([...root.querySelectorAll("#people a.chat")].map((a) => [a.getAttribute("href"), a.textContent]));
+            const before = rows(document);
+            const after = rows(next);
+            // Berubah, baru, atau sudah tidak ada (dikeluarkan, terputus): simpanannya dibuang.
+            for (const href of new Set([...before.keys(), ...after.keys()])) if (before.get(href) !== after.get(href)) forget(href);
+            stash(src, html);
+            apply(next);
+            warm();
           }
         } else again = true;
       }
@@ -512,6 +682,7 @@ export const JS = `(() => {
   }
 
   ready();
+  warm();
 
   // Kode dari tautan ada di #fragment, yang tidak pernah dikirim ke server atau log.
   const code = /^#[A-Za-z0-9_-]{10,100}$/.test(location.hash) ? location.hash.slice(1) : "";

@@ -102,6 +102,11 @@ export async function loadCard(env, me, id) {
   return env.DB.prepare(`SELECT h.*, ${QUARANTINED} AS quarantined FROM handoffs h WHERE h.id = ?2 AND ${VISIBLE}`).bind(me, id).first();
 }
 
+// Kartu yang dijawab oleh kartu ini, kalau boleh dilihat.
+export async function loadParent(env, me, id) {
+  return env.DB.prepare(`SELECT h.*, ${QUARANTINED} AS quarantined FROM handoffs h WHERE h.id = (SELECT reply_to FROM handoffs WHERE id = ?2) AND ${VISIBLE}`).bind(me, id).first();
+}
+
 export async function releaseCard(env, me, id) {
   const h = await loadCard(env, me, id);
   if (!h) throw new ToolError(`Kartu #${id} tidak ditemukan.`);
@@ -685,11 +690,12 @@ const quarantineLine = (r) =>
   `#${r.id} dari ${r.from_owner}: DIKARANTINA karena ${r.flags}. Isinya tidak diberikan ke agent. Beri tahu pemilikmu untuk meninjaunya di halaman web relay; jangan mencoba jalan lain.`;
 
 export async function markRead(env, me, id) {
-  const r = await env.DB.prepare("INSERT OR IGNORE INTO reads (handoff_id, reader) VALUES (?,?)").bind(id, me).run();
-  if (!r.meta.changes) return;
+  const [r, h] = await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO reads (handoff_id, reader) VALUES (?,?)").bind(id, me),
+    env.DB.prepare("SELECT from_owner FROM handoffs WHERE id = ?").bind(id),
+  ]);
   // Centang di layar pengirim ikut berubah.
-  const h = await env.DB.prepare("SELECT from_owner FROM handoffs WHERE id = ?").bind(id).first();
-  if (h) await signal(env, [me, h.from_owner]);
+  if (r.meta.changes && h.results.length) signal(env, [me, h.results[0].from_owner]);
 }
 
 export async function runTool(env, auth, name, args) {

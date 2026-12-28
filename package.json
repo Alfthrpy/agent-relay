@@ -16,8 +16,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "migrate": "wrangler d1 migrations apply agent-relay --remote",
-    "migrate:local": "wrangler d1 migrations apply agent-relay --local",
+    "migrate": "wrangler d1 migrations apply agent-relay-sin --remote",
+    "migrate:local": "wrangler d1 migrations apply agent-relay-sin --local",
     "test": "node scripts/test.mjs",
     "bench": "node scripts/bench.mjs"
   },
