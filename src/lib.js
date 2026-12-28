@@ -2,7 +2,7 @@
 
 export const SERVER_NAME = "agent-relay";
 export const SERVER_VERSION = "1.0.0";
-export const SETUP_CMD = "npx -y github:Alfthrpy/agent-relay";
+export const SETUP_CMD = "npx -y --allow-git=root github:Alfthrpy/agent-relay";
 
 export const LIMITS = {
   title: 120,

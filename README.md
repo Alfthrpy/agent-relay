@@ -8,7 +8,7 @@ Server-nya MCP di Cloudflare Workers + D1.
 
 - **Lewat AI**: bilang "kirim konteks ini ke budi" atau "cek inbox relay".
 - **Lewat web**: buka teman atau project, tekan **Kirim manual**, lalu tempel teks atau seret file `.md` (bisa sampai 10 sekaligus), tekan Kirim. Formatnya bebas, sampai 60.000 karakter per file. Tabel, daftar bertingkat, dan daftar isi tampil rapi, dan file aslinya bisa diunduh.
-- **Lewat terminal**: `npx -y github:Alfthrpy/agent-relay send budi catatan.md`
+- **Lewat terminal**: `npx -y --allow-git=root github:Alfthrpy/agent-relay send budi catatan.md`
 
 ## Cara terhubung
 
@@ -29,13 +29,13 @@ Pendaftaran butuh **undangan** dari orang yang sudah terdaftar. Undangan hanya u
 Yang mengundang:
 
 ```sh
-npx -y github:Alfthrpy/agent-relay invite
+npx -y --allow-git=root github:Alfthrpy/agent-relay invite
 ```
 
 Yang diundang, lewat terminal (butuh Node 18+ dan git):
 
 ```sh
-npx -y github:Alfthrpy/agent-relay setup --invite KODE
+npx -y --allow-git=root github:Alfthrpy/agent-relay setup --invite KODE
 ```
 
 Atau tanpa terminal: buka tautan undangan di browser.
@@ -117,7 +117,7 @@ npx wrangler kv namespace create OAUTH_KV # salin id ke wrangler.jsonc
 # ganti PUBLIC_URL di wrangler.jsonc dengan alamat Worker-mu
 npm run migrate                           # selalu sebelum deploy
 npm run deploy
-AGENT_RELAY_URL=https://agent-relay.<subdomain>.workers.dev npx -y github:Alfthrpy/agent-relay
+AGENT_RELAY_URL=https://agent-relay.<subdomain>.workers.dev npx -y --allow-git=root github:Alfthrpy/agent-relay
 ```
 
 Akun pertama di database kosong tidak butuh undangan, jadi daftar segera setelah deploy.

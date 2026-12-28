@@ -2,8 +2,8 @@
 // agent-relay CLI. Satu perintah untuk daftar, pasang ke agent coding, dan atur koneksi.
 // Tanpa dependency. Token hanya disimpan di ~/.agent-relay/config.json dan config agent, tidak pernah dicetak.
 //
-//   npx -y github:Alfthrpy/agent-relay            wizard (pertama kali) atau menu
-//   npx -y github:Alfthrpy/agent-relay help       semua perintah
+//   npx -y --allow-git=root github:Alfthrpy/agent-relay            wizard (pertama kali) atau menu
+//   npx -y --allow-git=root github:Alfthrpy/agent-relay help       semua perintah
 
 import fs from "node:fs";
 import os from "node:os";
@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 
 const DEFAULT_URL = "https://agent-relay.alfthr378.workers.dev";
 const SERVER_KEY = "agent-relay";
-const CMD = "npx -y github:Alfthrpy/agent-relay";
+const CMD = "npx -y --allow-git=root github:Alfthrpy/agent-relay";
 
 const HOME = os.homedir();
 const CONF_DIR = path.join(HOME, ".agent-relay");
