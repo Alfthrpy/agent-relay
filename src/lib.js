@@ -25,6 +25,9 @@ export const LIMITS = {
   invitesOpen: 20,
   inviteDays: 7,
   history: 50,
+  groupTitle: 60,
+  groupMembers: 40,
+  groups: 100,
 };
 
 export class ToolError extends Error {}
