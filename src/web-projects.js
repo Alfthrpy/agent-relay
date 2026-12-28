@@ -4,7 +4,7 @@ import { HttpError, LIMITS, NAME_RE, ToolError, parseJson } from "./lib.js";
 import * as proj from "./projects.js";
 import { clean, oneLine } from "./safety.js";
 import { esc } from "./markdown.js";
-import { I, SEC, TYPE, answerBtn, app, bar, blank, cap, cardLink, chats, composePage, datalist, face, groupUrl, line, notes, redirect, say, sect, sendUrl, sentNote, sieve, stamp, typeOf } from "./web.js";
+import { I, SEC, TYPE, answerBtn, app, bar, blank, cap, cardLink, chats, composePage, datalist, dot, face, groupUrl, line, notes, redirect, say, sect, sendUrl, sentNote, sieve, stamp, typeOf } from "./web.js";
 
 export const pid = (v) => (/^[1-9]\d{0,11}$/.test(v || "") ? Number(v) : 0);
 const infoUrl = (id) => `/app/project?p=${id}`;
@@ -57,7 +57,7 @@ function verdicts(items, me, { max = 99, right = () => "" } = {}) {
         return `<li${now ? ' class="old"' : ""}>${I.check}<span class="body"><span class="t">${esc(oneLine(x.text))}</span>${now ? `<small><a href="/app/card?id=${Number(now.card_id)}">Diganti ${who(now.from_owner)}</a>, ${stamp(now.created_at)}</small>` : ""}</span>${right(x)}</li>`;
       });
       const rest = ds.length - rows.length;
-      return `<article class="qa"><header><small>${top}</small>${same ? "" : `<h3>${title}</h3>`}<small>${foot}</small></header><ul>${rows.join("")}</ul>${rest ? `<a class="rest" href="/app/card?id=${Number(d.card_id)}">${rest} keputusan lagi</a>` : ""}</article>`;
+      return `<article class="qa"><header><small>${top}${same ? dot(d.fresh) : ""}</small>${same ? "" : `<h3>${title}${dot(d.fresh)}</h3>`}<small>${foot}</small></header><ul>${rows.join("")}</ul>${rest ? `<a class="rest" href="/app/card?id=${Number(d.card_id)}">${rest} keputusan lagi</a>` : ""}</article>`;
     })
     .join("");
 }
@@ -81,14 +81,26 @@ export async function homeProject(env, me, id, { data, sent } = {}) {
   // Pertanyaan orang lain ditonjolkan, karena itu yang menunggu saya.
   const theirs = rows.questions.filter((q) => q.from_owner !== me);
   const mine = rows.questions.filter((q) => q.from_owner === me);
-  const waiting = theirs.slice(0, 3).map((q) => `<li><span class="body"><small>Menunggu jawaban, dari ${cap(q.from_owner)}, ${stamp(q.created_at)}</small><strong>${cardLink(q.id, q.title)}</strong></span>${open ? `<a class="btn" href="/app/send?reply=${Number(q.id)}">Jawab</a>` : ""}</li>`);
+  const waiting = theirs.slice(0, 3).map((q) => `<li><span class="body"><small>Menunggu jawaban, dari ${cap(q.from_owner)}, ${stamp(q.created_at)}</small><strong>${cardLink(q.id, q.title)}${dot(q.fresh)}</strong></span>${open ? `<a class="btn" href="/app/send?reply=${Number(q.id)}">Jawab</a>` : ""}</li>`);
   const own = mine.slice(0, 3).map((q) => line("question", cardLink(q.id, q.title), `Kamu, ${stamp(q.created_at)}`, open ? act(id, "close", "Tandai selesai", { card: q.id, cls: "link" }) : ""));
+  // Yang belum dibuka. Pertanyaan yang sudah ada di kotak "menunggu jawaban" tidak diulang; titiknya ada di sana.
+  const shown = new Set(theirs.slice(0, 3).map((q) => q.id));
+  const unseen = rows.news.filter((c) => !shown.has(c.id));
+  const total = rows.news_count - rows.questions.filter((q) => shown.has(q.id) && q.fresh).length;
+  const fresh = unseen.slice(0, 5).map((c) => {
+    if (c.quarantined) return line("note", cardLink(c.id, "", true), `Dari ${cap(c.from_owner)}, ${stamp(c.created_at)}. AI-mu belum bisa membacanya.`, `<a class="btn quiet" href="/app/card?id=${Number(c.id)}">Tinjau</a>`, { cls: "hold" });
+    const n = parseJson(c.decisions, []).length;
+    const type = typeOf(c);
+    const what = n && type !== "answer" ? `${n} keputusan` : TYPE[type][0];
+    const about = c.asked_id ? `. ${c.asked_kind === "question" ? "Menjawab" : "Membalas"} ${cardLink(c.asked_id, c.asked_title)}` : "";
+    return line(n && type !== "answer" ? "decision" : type, cardLink(c.id, c.title), `${what} dari ${cap(c.from_owner)}, ${stamp(c.created_at)}${type === "answer" && n ? `, ${n} keputusan` : ""}${about}`, "", { fresh: true });
+  });
   // Tiga kartu terbaru; sisanya di tab Keputusan.
   const latest = new Set([...new Set(rows.decisions.map((d) => d.card_id))].slice(0, 3));
   const decided = rows.decisions.filter((d) => latest.has(d.card_id));
   const file = (c) => {
     const type = typeOf(c);
-    return line(type, cardLink(c.id, c.title), `${TYPE[type][0]} dari ${by(c.from_owner, me).replace("Kamu", "kamu")}, ${stamp(c.created_at)}`, "", { fresh: c.from_owner !== me && !c.opened });
+    return line(type, cardLink(c.id, c.title), `${TYPE[type][0]} dari ${by(c.from_owner, me).replace("Kamu", "kamu")}, ${stamp(c.created_at)}`, "", { fresh: c.fresh });
   };
   const slug = esc(g.slug);
   const tell = say(
@@ -100,7 +112,7 @@ export async function homeProject(env, me, id, { data, sent } = {}) {
     `<div class="gem"><small>Pakai Gemini?</small><button type="button" class="quiet" data-copy="brief">${I.copy}Salin ringkasan project ini</button></div>`
   );
   const body = `<div class="scroll">${sentNote(sent, esc(g.title))}<div id="live" class="ws" data-url="${groupUrl(id)}"><div class="brief"><div>
-${waiting.length ? `<ul class="waiting">${waiting.join("")}</ul>${theirs.length > 3 ? `<p class="under">${more("questions", `${theirs.length - 3} pertanyaan lain juga menunggu`)}</p>` : ""}` : ""}${own.length ? sect("Pertanyaanmu, menunggu jawaban", list(own), mine.length) : ""}
+${fresh.length ? sect("Baru untukmu", list(fresh), total, total > fresh.length ? `<a href="${esc(archiveUrl(id, { tab: "activity", s: "new" }))}">Lihat semua</a>` : "") : ""}${waiting.length ? `<ul class="waiting">${waiting.join("")}</ul>${theirs.length > 3 ? `<p class="under">${more("questions", `${theirs.length - 3} pertanyaan lain juga menunggu`)}</p>` : ""}` : ""}${own.length ? sect("Pertanyaanmu, menunggu jawaban", list(own), mine.length) : ""}
 ${sect("Yang sudah diputuskan", decided.length ? verdicts(decided, me, { max: 3 }) : blank("Belum ada keputusan."), rows.decision_count, decided.length ? more("decisions", "Lihat semua") : "")}
 ${sect("Konteks &amp; dokumen terbaru", rows.documents.length ? list(rows.documents.map(file)) : blank(`Belum ada. Bilang ke AI-mu: “kirim konteks ini ke project ${slug}”.`), rows.document_count, rows.document_count > rows.documents.length ? more("documents", "Lihat semua") : "")}</div>
 ${tell}</div><pre id="brief" hidden>${esc(brief)}</pre><i hidden data-seen="${rows.last_id}"></i></div></div>`;
@@ -317,12 +329,13 @@ function fileNames(c) {
   return names.length > 3 ? `${names.slice(0, 3).join(", ")}, dan ${names.length - 3} file lain` : names.join(", ");
 }
 
+const NEW = ["new", "Belum dibuka"];
 // Pilihan status tiap daftar. Keputusan yang sudah diganti disembunyikan kecuali diminta.
 const STATES = {
-  decisions: ["Masih berlaku", [["replaced", "Sudah diganti"], ["all", "Berlaku dan diganti"]]],
-  questions: ["Semua status", [["open", "Belum dijawab"], ["answered", "Sudah dijawab"], ["closed", "Ditandai selesai"]]],
-  documents: ["Semua jenis", [["doc", "Dokumen"], ["note", "Konteks"]]],
-  activity: ["Semua kejadian", [["sent", "Kiriman"], ["event", "Anggota dan project"]]],
+  decisions: ["Masih berlaku", [NEW, ["replaced", "Sudah diganti"], ["all", "Berlaku dan diganti"]]],
+  questions: ["Semua status", [NEW, ["open", "Belum dijawab"], ["answered", "Sudah dijawab"], ["closed", "Ditandai selesai"]]],
+  documents: ["Semua jenis", [NEW, ["doc", "Dokumen"], ["note", "Konteks"]]],
+  activity: ["Semua kejadian", [NEW, ["sent", "Kiriman"], ["event", "Anggota dan project"]]],
 };
 
 export async function archivePage(env, me, q, zone) {
@@ -344,17 +357,17 @@ export async function archivePage(env, me, q, zone) {
   const row = {
     documents: (c) => {
       const held = c.quarantined && c.from_owner !== me;
-      return line(typeOf(c), cardLink(c.id, c.title, held), `${by(c.from_owner, me)}, ${stamp(c.created_at)}${c.category ? `, ${esc(c.category)}` : ""}${!held && fileNames(c) ? `, ${esc(fileNames(c))}` : ""}`);
+      return line(typeOf(c), cardLink(c.id, c.title, held), `${by(c.from_owner, me)}, ${stamp(c.created_at)}${c.category ? `, ${esc(c.category)}` : ""}${!held && fileNames(c) ? `, ${esc(fileNames(c))}` : ""}`, "", { fresh: !held && c.fresh });
     },
     questions: (c) => {
       const mine = c.from_owner === me;
       const n = c.answer_decisions;
       const small = `${c.status === "open" && mine ? "Belum dijawab. " : ""}${by(c.from_owner, me)}, ${stamp(c.created_at)}${c.category ? `, ${esc(c.category)}` : ""}${c.status === "closed" ? ". Ditandai selesai" : ""}`;
-      const reply = c.status === "answered" ? `<small class="reply">${I.reply}<span>${c.answered_by === me ? "Jawabanmu" : `Jawaban ${cap(c.answered_by || "seseorang")}`}${n ? `, ${n} keputusan` : ""}<strong>${cardLink(c.answer_id, c.answer_title)}</strong></span></small>` : "";
+      const reply = c.status === "answered" ? `<small class="reply">${I.reply}<span>${c.answered_by === me ? "Jawabanmu" : `Jawaban ${cap(c.answered_by || "seseorang")}`}${n ? `, ${n} keputusan` : ""}<strong>${cardLink(c.answer_id, c.answer_title)}${dot(c.answer_fresh)}</strong></span></small>` : "";
       const right = c.status !== "open" ? "" : !open ? '<span class="wait">Belum dijawab</span>' : `${mine || g.role === "owner" ? act(id, "close", "Tandai selesai", { card: c.id, from: "questions", cls: "link" }) : ""}${mine ? "" : answerBtn(c.id)}`;
-      return line("question", cardLink(c.id, c.title), small, right, { after: reply });
+      return line("question", cardLink(c.id, c.title), small, right, { after: reply, fresh: c.self_fresh });
     },
-    activity: (e) => `<li><span class="body"><span class="t">${sentence(e, me)}</span></span><time class="at" data-hour datetime="${esc(e.at)}">${cal.hour(e.at)}</time></li>`,
+    activity: (e) => `<li><span class="body"><span class="t">${sentence(e, me)}${dot(e.fresh)}</span></span><time class="at" data-hour datetime="${esc(e.at)}">${cal.hour(e.at)}</time></li>`,
   }[tab];
   // Riwayat dibaca per hari. Daftar lain cukup terbaru dulu.
   let list = "";

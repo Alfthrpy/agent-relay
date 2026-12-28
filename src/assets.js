@@ -50,7 +50,7 @@ fieldset{border:0;padding:0;margin:0 0 18px}legend{padding:0;font-weight:550}.pi
 .sieve{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 20px}.sieve input[type=search]{flex:1 1 240px;max-width:380px;margin:0}select{appearance:none;font:inherit;color:inherit;max-width:220px;min-height:42px;padding:8px 34px 8px 12px;border:1px solid #a9b1ad;border-radius:8px;text-overflow:ellipsis;cursor:pointer;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808a85' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 10px center/16px no-repeat}select.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:560}.sieve .link{margin-left:auto;color:var(--dim)}.sieve .link:hover{color:var(--ink)}.sh .sieve{margin:0 0 8px}.sh .sieve select{min-height:36px;padding-block:5px;font-size:.9rem;max-width:170px}
 .tabs b{color:var(--warn);font-weight:680;margin-left:6px}
 .qa{border:1px solid var(--line);border-radius:12px;margin:0 0 16px;overflow:hidden}.qa header{background:var(--side);padding:13px 18px;border-bottom:1px solid var(--line)}.qa small{margin:0}.qa h3{font-size:1.1rem;font-weight:650;line-height:1.4;margin:2px 0 3px;overflow-wrap:anywhere}.qa a{color:inherit;text-decoration:none}.qa a:hover{text-decoration:underline}.qa small a{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}.qa ul{list-style:none;margin:0;padding:0 18px}.qa li{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);line-height:1.5;overflow-wrap:anywhere}.qa li:first-child{border:0}.qa li>svg{color:var(--acc);margin-top:3px}.qa .old>svg{color:var(--dim)}.qa .t{display:block}.qa a.link{min-height:0;padding:0;line-height:1.65;font-size:.9rem;color:var(--dim)}.qa .rest{display:block;padding:10px 18px;border-top:1px solid var(--line);color:var(--dim);font-size:.92rem}.sh+.qa{margin-top:2px}
-.waiting{list-style:none;margin:0 0 30px;padding:0;background:var(--warnbg);border-radius:12px}.waiting li{display:flex;align-items:center;gap:16px;padding:14px 18px}.waiting li+li{border-top:1px solid var(--bg)}.waiting small,.waiting time{color:var(--warn)}.waiting strong{display:block;font-size:1.08rem;font-weight:620;line-height:1.4;overflow-wrap:anywhere}.waiting strong a{color:inherit;text-decoration:none}.waiting strong a:hover{text-decoration:underline}.waiting .btn{flex:none}.under{margin:-18px 0 30px;font-size:.92rem}.waiting+section{margin-top:0}
+.waiting{list-style:none;margin:0 0 30px;padding:0;background:var(--warnbg);border-radius:12px}.waiting li{display:flex;align-items:center;gap:16px;padding:14px 18px}.waiting li+li{border-top:1px solid var(--bg)}.waiting small,.waiting time{color:var(--warn)}.waiting strong{display:block;font-size:1.08rem;font-weight:620;line-height:1.4;overflow-wrap:anywhere}.waiting strong a{color:inherit;text-decoration:none}.waiting strong a:hover{text-decoration:underline}.waiting .btn{flex:none}.under{margin:-18px 0 30px;font-size:.92rem}.waiting+section{margin-top:0}section+.waiting{margin-top:30px}
 .reply{display:flex;gap:8px;margin-top:8px!important}.reply svg{width:16px;height:16px;transform:scaleX(-1);margin-top:2px}.reply strong{display:block;font-weight:560;color:var(--ink);font-size:.98rem}.reply strong a{text-decoration:none!important}
 .catin{max-width:320px;margin-bottom:18px}.catform .lines li>input{width:190px;flex:none;margin:0}.catform .save{position:sticky;bottom:-16px;background:var(--bg);margin:0;padding:14px 0 16px;border-top:1px solid var(--line)}.hand{border-left:2px solid var(--acc);padding-left:14px;margin:0 0 20px}.hand div{display:flex;align-items:center;gap:8px;font-weight:560}.hand .link{min-height:32px;padding:4px 8px}.day{display:grid;grid-template-columns:150px minmax(0,1fr);border-top:1px solid var(--line)}.day h2{font-size:.94rem;font-weight:580;letter-spacing:0;margin:0;padding:14px 0;color:var(--dim)}.day .lines li:first-child{border:0}.day .at{align-self:flex-start;padding-top:3px;color:var(--dim);font-size:.87rem;font-variant-numeric:tabular-nums}.log li{padding:8px 0;border:0}.log .t{font-size:1rem;font-weight:400}.log .t a{font-weight:580}.older{display:flex;gap:20px;margin:0;padding-top:16px;border-top:1px solid var(--line)}
 .kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:0 0 16px}.kinds label{margin:0;display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-weight:400;cursor:pointer}.kinds label:hover{background:var(--hover)}.kinds label:has(:checked){border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}.kinds input{width:18px;height:18px;margin:2px 0 0;padding:0;flex:none;accent-color:var(--acc)}.kinds strong{font-weight:600}.kinds small{margin-top:2px;line-height:1.4}#send:has([value=question]:checked,[value=decision]:checked) .filebtn{visibility:hidden}
@@ -262,6 +262,10 @@ export const JS = `(() => {
     const p = pages.get(keyOf(url));
     return p && Date.now() - p.at < 18e5 ? p : null;
   };
+  // Ada yang berubah: simpanan masih boleh tampil dulu, tapi selalu dicocokkan lagi dengan server.
+  const age = () => {
+    for (const p of pages.values()) p.at = Math.min(p.at, Date.now() - 2000);
+  };
   const wipe = () => {
     era++;
     pages.clear();
@@ -372,6 +376,7 @@ export const JS = `(() => {
         if (res.ok && res.redirected && key) drafts.delete(key);
       }
       else if (res.ok && !res.redirected && born === era) stash(url, html);
+      if (keyOf(url).startsWith("/app/card")) age(); // baru saja dibuka, jadi titiknya di halaman lain sudah usang
       if (mine !== turn) return;
       const d = parse(html);
       if (!soft(d)) {
@@ -583,6 +588,7 @@ export const JS = `(() => {
   const refresh = async () => {
     if (busy) return void (again = true);
     busy = true;
+    age();
     const at = turn;
     const source = () => $("live")?.dataset.url || ($("first") ? "/app" : $("people") ? "/app?list" : null);
     const src = source();

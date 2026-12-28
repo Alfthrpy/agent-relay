@@ -401,6 +401,8 @@ async function insertCard(env, auth, c, rawArgs) {
       c.project || ""
     ),
     env.DB.prepare(`INSERT INTO reads (handoff_id, reader) SELECT ${last}, ?`).bind(auth.owner),
+    // Yang sudah dijawab tentu sudah dibaca.
+    ...(c.reply_to ? [env.DB.prepare("INSERT OR IGNORE INTO reads (handoff_id, reader) VALUES (?, ?)").bind(c.reply_to, auth.owner)] : []),
     // Pertanyaan dan jawabannya satu bahasan: yang belum berkategori mengikuti jawabannya.
     ...(c.category && !flags && c.reply_to ? [env.DB.prepare("UPDATE handoffs SET category = ? WHERE id = ? AND project_id = ? AND category IS NULL").bind(c.category, c.reply_to, pid)] : []),
     ...(c.replaces || []).map((r) => env.DB.prepare(`INSERT INTO decision_replacements (card_id, idx, by_card) SELECT ?, ?, ${last}`).bind(r.card, r.index)),

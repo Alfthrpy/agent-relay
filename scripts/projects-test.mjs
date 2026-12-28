@@ -295,6 +295,19 @@ r = await post1(B, { project: "kerja", title: "Kelebihan", category: "Ketiga bel
 ok("maksimal 12 kategori, dengan daftar pilihannya", r.isError && /Pakai salah satu: .*Login/.test(r.text), r.text);
 ok("kategori aneh ditolak", (await post1(B, { project: "kerja", category: "x".repeat(25) })).isError && (await post1(B, { project: "kerja", category: "---" })).isError);
 
+// Yang belum dibuka: semua jenis kiriman, hilang setelah dibuka orangnya atau AI-nya.
+const news = async (n) => (await projects.projectOverview(env, n, K)).news.map((c) => c.id);
+const n1 = idOf(await tool(C, "ask", { project: "kerja", question: "Sudah siap rilis?" }));
+const n2 = idOf(await post1(A, { reply_to: n1, title: "Siap" }));
+ok("jawaban singkat ikut di yang baru, pengirimnya tidak", (await news(cn))[0] === n2 && !(await news(an)).includes(n2));
+ok("menjawab berarti sudah membuka pertanyaannya", !(await news(an)).includes(n1) && (await news(bn)).includes(n1));
+t = (await projects.projectArchive(env, cn, K, { tab: "questions", status: "new" })).items.find((i) => i.id === n1);
+ok("titik di jawabannya, bukan di pertanyaan sendiri", t?.answer_fresh === 1 && t.self_fresh === 0, t);
+await tool(C, "handoff_get", { id: n2 });
+ok("dibuka AI: tidak lagi baru", !(await news(cn)).includes(n2) && !(await projects.projectArchive(env, cn, K, { tab: "activity", status: "new" })).items.some((i) => i.card_id === n2));
+const o2 = await projects.projectOverview(env, cn, K);
+ok("yang ditahan tanpa judul", o2.news.length === 10 && o2.news_count >= 10 && !/kelinci|Ignore/.test(JSON.stringify(o2.news)), o2.news);
+
 ok("bagian arsip asing ditolak", (await status(projects.projectArchive(env, an, G, { tab: "x" }))) === 400);
 
 const md = await projects.exportProject(env, cn, G);

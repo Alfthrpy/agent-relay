@@ -21,6 +21,9 @@ export const readable = (alias) => `(${VISIBLE} AND NOT ${QUARANTINED})`.replace
 export const UNREAD = `(NOT EXISTS (SELECT 1 FROM reads ur WHERE ur.handoff_id = h.id AND ur.reader = ?1)
   AND (h.project_id IS NULL OR EXISTS (SELECT 1 FROM project_members um WHERE um.project_id = h.project_id AND um.name = ?1 AND um.joined_at <= h.created_at)))`;
 
+// Kartu yang belum saya buka, sebagai kolom 0/1. Kartu sendiri selalu tercatat sudah dibuka.
+export const freshOf = (alias) => UNREAD.replace(/\bh\./g, `${alias}.`);
+
 export const OPENED_BY_ME = "EXISTS (SELECT 1 FROM reads mr WHERE mr.handoff_id = h.id AND mr.reader = ?1)";
 
 // Jawaban terbaru dari orang lain di project yang sama. Jawaban yang dikarantina belum dihitung.

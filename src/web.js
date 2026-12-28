@@ -86,9 +86,11 @@ export const HELD = "Ditahan, perlu kamu tinjau";
 // Hanya ada empat hal yang dipindahkan lewat relay, ditambah jawabannya. Nama dan gambarnya sama di semua halaman.
 export const TYPE = { note: ["Konteks", I.note], doc: ["Dokumen", I.file], decision: ["Keputusan", I.decide], question: ["Pertanyaan", I.ask], answer: ["Jawaban", I.reply] };
 export const typeOf = (c) => (c.kind === "question" || c.kind === "answer" ? c.kind : docName(c) ? "doc" : c.decisions && !c.dlen && !c.detail ? "decision" : "note");
+const DOT = '<i class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></i>';
+export const dot = (on) => (on ? DOT : "");
 // Satu baris daftar: gambar jenisnya, judul, keterangan kecil, dan paling banyak satu tindakan di kanan.
 export const line = (type, title, small, right = "", { fresh, cls = "", after = "" } = {}) =>
-  `<li${cls && ` class="${cls}"`}><span class="ic" title="${TYPE[type][0]}">${TYPE[type][1]}</span><span class="body"><span class="t">${title}${fresh ? '<i class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></i>' : ""}</span><small>${small}</small>${after}</span>${right}</li>`;
+  `<li${cls && ` class="${cls}"`}><span class="ic" title="${TYPE[type][0]}">${TYPE[type][1]}</span><span class="body"><span class="t">${title}${dot(fresh)}</span><small>${small}</small>${after}</span>${right}</li>`;
 export const cardLink = (id, title, held) => `<a href="/app/card?id=${Number(id)}">${held ? HELD : esc(oneLine(title))}</a>`;
 export const answerBtn = (id) => `<a class="btn quiet" href="/app/send?reply=${Number(id)}">Jawab</a>`;
 export const sect = (label, body, n = 0, more = "") => `<section><div class="sh"><h2>${label}${n ? `<span>${n}</span>` : ""}</h2>${more}</div>${body}</section>`;
