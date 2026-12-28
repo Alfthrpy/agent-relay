@@ -2,6 +2,8 @@
 
 import { signal } from "./signal.js";
 import { HttpError, LIMITS, NAME_RE, RESERVED, clientIp, isoIn, json, nowIso, randomB64url, readLimited, sha256Hex } from "./lib.js";
+import * as projects from "./projects.js";
+import { QUARANTINED, RECEIVED, UNREAD } from "./visibility.js";
 
 const newEpoch = () => randomB64url(16);
 const newToken = (name) => `relay_${name.replace(/[^a-z0-9]/g, "").slice(0, 8)}_${randomB64url(32)}`;
@@ -175,14 +177,18 @@ export async function rotateToken(env, me) {
 
 export async function deleteAccount(env, me, confirm) {
   if (confirm !== me) throw new HttpError(400, "Ketik namamu persis untuk menghapus akun.");
-  const mine = "(SELECT id FROM handoffs WHERE from_owner = ?)";
+  const mates = (await projects.myProjects(env, me)).flatMap((p) => p.members.map((m) => m.name));
+  // Kartu grup dan catatan bacanya tetap ada demi audit; kartu pribadi dihapus.
+  const mine = "(SELECT id FROM handoffs WHERE from_owner = ?1 AND project_id IS NULL)";
+  const group = "(SELECT id FROM handoffs WHERE project_id IS NOT NULL)";
   await env.DB.batch([
-    env.DB.prepare(`DELETE FROM reads WHERE reader = ? OR handoff_id IN ${mine}`).bind(me, me),
-    env.DB.prepare(`DELETE FROM releases WHERE reader = ? OR handoff_id IN ${mine}`).bind(me, me),
-    env.DB.prepare("DELETE FROM handoffs WHERE from_owner = ?").bind(me),
+    env.DB.prepare(`DELETE FROM reads WHERE (reader = ?1 AND handoff_id NOT IN ${group}) OR handoff_id IN ${mine}`).bind(me),
+    env.DB.prepare(`DELETE FROM releases WHERE reader = ?1 OR handoff_id IN ${mine}`).bind(me),
+    env.DB.prepare("DELETE FROM handoffs WHERE from_owner = ? AND project_id IS NULL").bind(me),
     env.DB.prepare("DELETE FROM context WHERE owner = ?").bind(me),
     env.DB.prepare("DELETE FROM context_history WHERE owner = ?").bind(me),
-    env.DB.prepare("DELETE FROM search_idx WHERE owner = ?").bind(me),
+    env.DB.prepare(`DELETE FROM search_idx WHERE owner = ? AND NOT (ref_kind = 'handoff' AND CAST(ref_id AS INTEGER) IN ${group})`).bind(me),
+    ...projects.leaveStatements(env, me),
     env.DB.prepare("DELETE FROM links WHERE a = ? OR b = ?").bind(me, me),
     env.DB.prepare("DELETE FROM invites WHERE created_by = ?").bind(me),
     env.DB.prepare("DELETE FROM web_sessions WHERE name = ?").bind(me),
@@ -190,6 +196,7 @@ export async function deleteAccount(env, me, confirm) {
     env.DB.prepare("DELETE FROM users WHERE name = ?").bind(me),
     env.DB.prepare("INSERT OR IGNORE INTO retired_names (name) VALUES (?)").bind(me),
   ]);
+  await signal(env, mates);
   return { status: "deleted", name: me };
 }
 
@@ -309,13 +316,13 @@ export async function setWebhook(env, me, raw) {
 }
 
 // Hanya metadata dari server. Isi kartu tidak pernah keluar lewat notifikasi.
-export async function notify(env, from, recipients, id, kind) {
+export async function notify(env, from, recipients, id, kind, group) {
   if (!recipients.length) return;
   const { results } = await env.DB.prepare(`SELECT webhook FROM users WHERE webhook IS NOT NULL AND name IN (${recipients.map(() => "?").join(",")}) LIMIT 40`)
     .bind(...recipients)
     .all();
   const what = kind === "question" ? "pertanyaan" : kind === "answer" ? "jawaban" : "kartu";
-  const text = `agent-relay: ${what} baru #${id} dari ${from}. Minta agent-mu "cek inbox relay" atau buka ${env.PUBLIC_URL}/app`;
+  const text = `agent-relay: ${what} baru #${id} dari ${from}${group ? ` di grup ${group}` : ""}. Minta agent-mu "cek inbox relay" atau buka ${env.PUBLIC_URL}/app`;
   await Promise.allSettled(
     results.map(async ({ webhook }) => {
       const discord = !webhook.startsWith("https://hooks.slack.com/");
@@ -335,9 +342,8 @@ export async function notify(env, from, recipients, id, kind) {
 // Ringkasan tanpa teks buatan orang lain, aman dimasukkan otomatis ke awal sesi agent.
 export async function digest(env, me) {
   const { results } = await env.DB.prepare(
-    `SELECT h.id, h.kind, h.from_owner, h.project, h.created_at, (h.flags IS NOT NULL AND NOT EXISTS (SELECT 1 FROM releases x WHERE x.handoff_id = h.id AND x.reader = ?1)) AS quarantined
-     FROM handoffs h JOIN links l ON l.status = 'accepted' AND ((l.a = ?1 AND l.b = h.from_owner) OR (l.b = ?1 AND l.a = h.from_owner))
-     WHERE (h.to_owner IS NULL OR h.to_owner = ?1) AND NOT EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = ?1)
+    `SELECT h.id, h.kind, h.from_owner, h.project, h.created_at, ${QUARANTINED} AS quarantined
+     FROM handoffs h WHERE h.from_owner <> ?1 AND ${RECEIVED} AND ${UNREAD}
      ORDER BY h.id DESC LIMIT 20`
   )
     .bind(me)
@@ -371,6 +377,7 @@ export async function handleApi(request, env, auth, path) {
   if (path === "/api/me") return json({ name: me, url: `${env.PUBLIC_URL}/mcp`, ...(await describeLinks(env, me)) });
   if (path === "/api/people") return json({ people: await people(env, me) });
   if (path === "/api/digest") return json(await digest(env, me));
+  if (path === "/api/projects") return json({ projects: await projects.myProjects(env, me) });
 
   const body = await readJson(request);
   switch (path) {
@@ -394,6 +401,18 @@ export async function handleApi(request, env, auth, path) {
     }
     case "/api/webhook":
       return json(await setWebhook(env, me, body.url));
+    case "/api/projects/create":
+      return json(await projects.createProject(env, me, body), 201);
+    case "/api/projects/add":
+      return json(await projects.addMember(env, me, body.id, body.name));
+    case "/api/projects/remove":
+      return json(await projects.removeMember(env, me, body.id, body.name));
+    case "/api/projects/leave":
+      return json(await projects.leaveProject(env, me, body.id));
+    case "/api/projects/archive":
+      return json(await projects.archiveProject(env, me, body.id));
+    case "/api/projects/reopen":
+      return json(await projects.reopenProject(env, me, body.id));
     case "/api/delete-account":
       return json(await deleteAccount(env, me, body.confirm));
   }

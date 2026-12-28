@@ -34,9 +34,9 @@ try {
   }
   // Akun pertama di database kosong tidak butuh undangan; akun ini mengundang semua akun uji.
   const host = await fetch(`${base}/signup`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"name":"uji-host"}' }).then((r) => r.json());
-  const testEnv = { ...process.env, RELAY_URL: base, RELAY_HOST_TOKEN: host.token };
+  const testEnv = { ...process.env, RELAY_URL: base, RELAY_HOST_TOKEN: host.token, RELAY_STATE: dir };
   code = 0;
-  for (const f of ["security-test.mjs", "smoke-test.mjs", "cli-test.mjs"]) {
+  for (const f of ["security-test.mjs", "smoke-test.mjs", "projects-test.mjs", "cli-test.mjs"]) {
     console.log(`\n=== ${f}`);
     const status = spawnSync(process.execPath, [path.join("scripts", f)], { stdio: "inherit", env: testEnv }).status ?? 1;
     code ||= status;
