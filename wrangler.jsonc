@@ -29,7 +29,7 @@
   "ratelimits": [
     { "name": "RL_AUTH", "namespace_id": "73101", "simple": { "limit": 20, "period": 60 } },
     { "name": "RL_OAUTH", "namespace_id": "73102", "simple": { "limit": 60, "period": 60 } },
-    { "name": "RL_USER", "namespace_id": "73103", "simple": { "limit": 120, "period": 60 } }
+    { "name": "RL_USER", "namespace_id": "73103", "simple": { "limit": 300, "period": 60 } }
   ],
   "triggers": { "crons": ["17 19 * * *"] },
   "observability": { "enabled": true, "traces": { "enabled": true } }

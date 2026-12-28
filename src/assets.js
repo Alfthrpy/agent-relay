@@ -200,6 +200,8 @@ export const JS = `(() => {
     }
     const at = keep && scrolls.get(threadKey() || location.href);
     if ($("thread") && $("scroll")) $("scroll").scrollTop = at || $("scroll").scrollHeight;
+    const tab = document.querySelector(".tabs [aria-current]");
+    if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - 16;
     look();
     offer();
   };
@@ -420,6 +422,7 @@ export const JS = `(() => {
     try {
       const res = src && (await fetch(src));
       if (res && res.redirected && new URL(res.url).pathname === "/login") location.href = "/login";
+      else if (res && res.status === 404 && at === turn) visit("/app"); // tidak lagi punya akses ke halaman ini
       else if (res && res.ok) {
         const next = parse(await res.text());
         // Pengguna sudah pindah halaman selagi menunggu.
@@ -428,6 +431,10 @@ export const JS = `(() => {
           if ($("first")) {
             const asks = (root) => root.querySelectorAll(".ask").length;
             if (next.body.classList.contains("app") || asks(next) > asks(document)) location.href = "/app";
+          } else if ($("thread") && !$("send") !== !next.getElementById("send")) {
+            // Project baru saja diarsipkan atau dibuka lagi: kotak kirimnya ikut berubah.
+            remember();
+            mount(next, { keep: true });
           } else {
             const unread = /^\\(\\d+\\) /.exec(next.title)?.[0] || "";
             document.title = unread + document.title.replace(/^\\(\\d+\\) /, "");
