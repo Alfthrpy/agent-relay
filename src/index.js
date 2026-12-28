@@ -10,6 +10,9 @@ import { HttpError, clientIp, json, limited, nowIso, isoIn } from "./lib.js";
 import { authenticateProps, authenticateToken, handleApi, handleSignup } from "./accounts.js";
 import { handleMcp } from "./mcp.js";
 import { handleWeb } from "./web.js";
+import { openLive } from "./live.js";
+
+export { Live } from "./live.js";
 
 const DAY = 86400;
 
@@ -70,6 +73,7 @@ async function route(request, env, ctx) {
   const url = new URL(request.url);
   // Tolak hostname lain (mis. preview), karena token dan cookie terikat ke PUBLIC_URL.
   if (url.origin !== new URL(env.PUBLIC_URL).origin && url.pathname !== "/health") return json({ error: "Host tidak dikenal." }, 421);
+  if (url.pathname === "/app/live") return openLive(request, env);
   if (url.pathname === "/mcp") {
     const auth = await authenticateToken(request, env);
     if (auth) {

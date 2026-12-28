@@ -43,6 +43,8 @@ const I = {
   file: icon("M6 3h8l4 4v14H6zM14 3v4h4"),
   back: icon("M15 5l-7 7 7 7"),
   reply: icon("M10 6l-6 6 6 6M4 12h9c4 0 7 2 7 6"),
+  sent: icon("M5 12.500l4.500 4.500L19 7.500"),
+  read: icon("M1.500 12.500l4.500 4.500L15.500 7.500M11.500 16l1 1L22 7.500"),
   check: icon("M5 12.500l4.500 4.500L19 7.500"),
   shield: icon("M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM12 8v5M12 16v.500"),
 };
@@ -64,6 +66,9 @@ const gate = (title, content, error) => doc(title, "gate", `<main><a class="bran
 
 const face = (name) => `<span class="av" aria-hidden="true">${name === "*" ? I.people : esc(name.slice(0, 1).toUpperCase())}</span>`;
 const threadUrl = (name) => `/app?t=${encodeURIComponent(name)}`;
+// Browser mengubahnya jadi jam setempat; tanpa skrip tetap terbaca sebagai "5 menit lalu".
+const stamp = (at) => `<time datetime="${esc(at)}">${ago(at)}</time>`;
+const tick = (read) => `<span class="tick${read ? " seen" : ""}" role="img" aria-label="${read ? "Dibaca" : "Terkirim"}" title="${read ? "Dibaca" : "Terkirim"}">${read ? I.read : I.sent}</span>`;
 const HELD = "Ditahan, perlu kamu tinjau";
 
 // Satu baris per teman, yang paling baru di atas. "*" adalah kiriman untuk semua teman.
@@ -88,7 +93,7 @@ async function chats(env, me) {
 }
 
 function app(me, title, { data, current = "", main, focus = "main", status = 200 }) {
-  const row = (c) => `<li><a class="chat${c.unread ? " new" : ""}" href="${threadUrl(c.name)}"${c.name === current ? ' aria-current="page"' : ""}>${face(c.name)}<span class="body"><span class="top"><strong>${c.name === "*" ? "Semua teman" : cap(c.name)}</strong>${c.last ? `<time>${ago(c.last.at)}</time>` : ""}</span><span class="last"><span>${c.last ? esc(c.last.text) : "Belum ada kiriman"}</span>${c.unread ? `<b aria-label="${c.unread} belum dibaca">${c.unread}</b>` : ""}</span></span></a></li>`;
+  const row = (c) => `<li><a class="chat${c.unread ? " new" : ""}" href="${threadUrl(c.name)}"${c.name === current ? ' aria-current="page"' : ""}>${face(c.name)}<span class="body"><span class="top"><strong>${c.name === "*" ? "Semua teman" : cap(c.name)}</strong>${c.last ? stamp(c.last.at) : ""}</span><span class="last"><span>${c.last ? esc(c.last.text) : "Belum ada kiriman"}</span>${c.unread ? `<b aria-label="${c.unread} belum dibaca">${c.unread}</b>` : ""}</span></span></a></li>`;
   const ask = (p) => `<li class="ask"><p><strong>${cap(p.name)}</strong> ingin terhubung. Cocokkan kode <strong>${esc(p.code)}</strong> lewat chat.</p>${personForm("accept", p.name, "Terima", "")}${personForm("reject", p.name, "Tolak")}</li>`;
   const at = (id) => (current === id ? ' aria-current="page"' : "");
   return html(
@@ -230,13 +235,12 @@ export function parsePaste(text) {
 
 // ---------- percakapan ----------
 
-const KIND = { question: "Bertanya", answer: "Menjawab" };
-
 function bubble(c, me) {
   const mine = c.from_owner === me;
-  const state = !mine ? "" : c.flags ? '<span class="held">Ditinjau penerima dulu</span>' : c.to_owner ? (c.is_read ? `<span class="seen">${I.check}Dibaca</span>` : "<span>Terkirim</span>") : "";
-  const fresh = !mine && !c.is_read ? '<span class="fresh">Baru</span>' : "";
-  const foot = `<span class="meta">${fresh}${KIND[c.kind] ? `<span>${KIND[c.kind]}</span>` : ""}${c.project ? `<span>${esc(c.project)}</span>` : ""}<time datetime="${esc(c.created_at)}">${ago(c.created_at)}</time>${state}</span>`;
+  // Cukup jam dan centang, seperti chat biasa. Rincian lain ada di dalam kartunya.
+  const state = !mine ? "" : c.flags ? '<span class="held">Ditinjau penerima dulu</span>' : c.to_owner ? tick(c.is_read) : "";
+  const fresh = !mine && !c.is_read ? '<span class="fresh" role="img" aria-label="Belum dibuka" title="Belum dibuka"></span>' : "";
+  const foot = `<span class="meta">${fresh}${stamp(c.created_at)}${state}</span>`;
   if (c.quarantined) return `<li class="msgcard hold"><a href="/app/card?id=${c.id}"><strong>${HELD}</strong><span class="snip">Isinya mencurigakan, jadi AI-mu belum bisa membacanya.</span>${foot}</a></li>`;
   const file = docName(c) ? `<span class="fname">${I.file}${esc(docName(c))}</span>` : "";
   const snip = oneLine(c.summary) === oneLine(c.title) ? "" : `<span class="snip">${esc(oneLine(c.summary))}</span>`;
@@ -254,7 +258,7 @@ async function threadPage(env, me, to, { focus = "main", sent, values, error, da
   const cards = (await listThread(env, me, to)).reverse();
   const name = to === "*" ? "Semua teman" : cap(to);
   const menu = to === "*" ? "" : `<details class="more"><summary aria-label="Pilihan">Putuskan</summary>${personForm("disconnect", to, `Ya, putuskan ${cap(to)}`, "danger")}</details>`;
-  const done = sent ? `<p class="done ${sent.flags ? "warn" : ""}" role="status">${sent.flags ? `Terkirim ke ${name}, tapi ditandai (${esc(sent.flags)}). Penerima perlu meninjaunya dulu.` : `Terkirim ke ${name}. AI-nya sudah bisa membacanya.`}</p>` : "";
+  const done = sent ? `<p class="done ${sent.flags ? "warn" : "sr"}" role="status">${sent.flags ? `Terkirim ke ${name}, tapi ditandai (${esc(sent.flags)}). Penerima perlu meninjaunya dulu.` : `Terkirim ke ${name}. AI-nya sudah bisa membacanya.`}</p>` : "";
   const empty = `<li class="hello"><strong>${to === "*" ? "Kirim sekali, sampai ke semua teman." : `Kirim konteks pertamamu ke ${name}.`}</strong>Tempel teks atau file .md di bawah. Kalau AI-mu sudah terhubung, cukup bilang ke AI-mu: “kirim konteks ini ke ${to === "*" ? "semua" : esc(to)}”.</li>`;
   return app(me, name.replace(/&#\d+;/g, ""), {
     data,
@@ -287,9 +291,9 @@ function start(env, me, data, { invite, error } = {}) {
 <section><h2>1. Undang satu teman</h2>${step1}</section>
 <section><h2>2. Hubungkan AI-mu</h2><p>Pilih yang kamu pakai. Cukup sekali.</p>${connectGuide(env)}</section></div>
 <aside class="demo"><h2>Nanti hasilnya seperti ini</h2><div class="say"><small>Kamu bilang ke AI-mu</small><p>kirim konteks login ini ke budi</p></div>
-<ol class="thread"><li class="msgcard mine"><div><strong>Endpoint login siap dipakai</strong><span class="snip">Token berlaku 15 menit. Form login bisa mulai disambungkan.</span><span class="meta"><span>14.02</span><span class="seen">${I.check}Dibaca</span></span></div></li>
-<li class="msgcard"><div><strong>Kalau token habis, error-nya apa?</strong><span class="meta"><span>Budi bertanya</span><span>14.05</span></span></div></li>
-<li class="msgcard mine"><div><strong>401 dengan kode token_expired</strong><span class="meta"><span>Dijawab AI-mu</span><span>14.05</span></span></div></li></ol><p class="dim">Contoh. AI Budi membaca semuanya langsung, tanpa file yang dikirim lewat chat.</p></aside></main>`
+<ol class="thread"><li class="msgcard mine"><div><strong>Endpoint login siap dipakai</strong><span class="snip">Token berlaku 15 menit. Form login bisa mulai disambungkan.</span><span class="meta"><span>14.02</span>${tick(true)}</span></div></li>
+<li class="msgcard"><div><strong>Kalau token habis, error-nya apa?</strong><span class="meta"><span>14.05</span></span></div></li>
+<li class="msgcard mine"><div><strong>401 dengan kode token_expired</strong><span class="meta"><span>14.05</span>${tick(true)}</span></div></li></ol><p class="dim">Contoh. AI Budi membaca semuanya langsung, tanpa file yang dikirim lewat chat.</p></aside></main>`
   );
 }
 

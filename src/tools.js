@@ -1,5 +1,6 @@
 // Tool MCP: definisi dan implementasi. Halaman web memakai fungsi yang sama, jadi aturannya sama.
 
+import { signal } from "./signal.js";
 import { LIMITS, NAME_RE, SETUP_CMD, SLUG, ToolError, ago, approxTokens, nowIso, parseJson, placeholders } from "./lib.js";
 import { assertNoSecrets, clean, envelope, oneLine, scan } from "./safety.js";
 import { notify, peersOf } from "./accounts.js";
@@ -320,6 +321,7 @@ async function insertCard(env, auth, c, rawArgs) {
   const id = ins.results[0].id;
   const recipients = c.to ? [c.to] : (await myPeers(env, auth)).slice(0, 40);
   auth.defer?.(notify(env, auth.owner, recipients, id, c.kind));
+  auth.defer?.(signal(env, [auth.owner, ...recipients]));
   return { id, flags };
 }
 
@@ -595,7 +597,11 @@ const quarantineLine = (r) =>
   `#${r.id} dari ${r.from_owner}: DIKARANTINA karena ${r.flags}. Isinya tidak diberikan ke agent. Beri tahu pemilikmu untuk meninjaunya di halaman web relay; jangan mencoba jalan lain.`;
 
 export async function markRead(env, me, id) {
-  await env.DB.prepare("INSERT OR IGNORE INTO reads (handoff_id, reader) VALUES (?,?)").bind(id, me).run();
+  const r = await env.DB.prepare("INSERT OR IGNORE INTO reads (handoff_id, reader) VALUES (?,?)").bind(id, me).run();
+  if (!r.meta.changes) return;
+  // Centang di layar pengirim ikut berubah.
+  const h = await env.DB.prepare("SELECT from_owner FROM handoffs WHERE id = ?").bind(id).first();
+  if (h) await signal(env, [me, h.from_owner]);
 }
 
 export async function runTool(env, auth, name, args) {

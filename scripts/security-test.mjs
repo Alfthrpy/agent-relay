@@ -204,7 +204,32 @@ ok("file .md utuh terkirim tanpa format khusus", /Judul: Catatan Deploy\n/.test(
 r = await web(`/app/sent?id=${mdId}`, { cookie: sb.cookie });
 ok("halaman terkirim", /Terkirim ke Ana/.test(r.text));
 r = await web(`/app?t=${an}`, { cookie: sb.cookie });
-ok("pengirim melihat status dibaca", /Dibaca/.test(r.text));
+ok("pengirim melihat status dibaca", /aria-label="Dibaca"/.test(r.text));
+
+// --- realtime ---
+const live = (cookie, origin = base) =>
+  new Promise((done) => {
+    const ws = new WebSocket(base.replace("http", "ws") + "/app/live", { headers: { ...(cookie ? { cookie } : {}), origin } });
+    const got = [];
+    ws.onmessage = (e) => got.push(e.data);
+    ws.onopen = () => done({ ws, got, open: true });
+    ws.onerror = () => done({ open: false });
+  });
+const until = async (f) => {
+  for (let i = 0; i < 40 && !f(); i++) await new Promise((w) => setTimeout(w, 50));
+  return f();
+};
+ok("realtime tanpa sesi ditolak", !(await live()).open);
+ok("realtime dari situs lain ditolak", !(await live(sb.cookie, "https://evil.test")).open);
+const lb = await live(sb.cookie);
+const lc = await live((await login(C)).cookie);
+r = await tool(A, "handoff_post", { to: bn, title: "Realtime", summary: "Muncul langsung" });
+ok("penerima diberi tahu langsung, tanpa isi", lb.open && (await until(() => lb.got.length)) && lb.got.every((m) => m === "new"), lb.got);
+ok("orang lain tidak diberi tahu", lc.open && !lc.got.length, lc.got);
+lb.ws.send("ping");
+ok("ping dijawab", await until(() => lb.got.includes("pong")));
+lb.ws.close();
+lc.ws.close();
 r = await tool(A, "handoff_post", { to: bn, title: "Balas aku", summary: "ya" });
 const q1 = r.text.match(/#(\d+)/)[1];
 r = await web(`/app/send?reply=${q1}`, { cookie: sb.cookie });

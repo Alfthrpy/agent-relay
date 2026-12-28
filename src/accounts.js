@@ -1,5 +1,6 @@
 // Akun, undangan, koneksi, sesi web, dan notifikasi. Dipakai CLI (/api/*) dan halaman web.
 
+import { signal } from "./signal.js";
 import { HttpError, LIMITS, NAME_RE, RESERVED, clientIp, isoIn, json, nowIso, randomB64url, readLimited, sha256Hex } from "./lib.js";
 
 const newEpoch = () => randomB64url(16);
@@ -95,6 +96,7 @@ export async function signup(request, env, { name: rawName, invite: rawInvite })
     throw e;
   }
   if (!res[codeHash ? 1 : 0].meta.changes) throw new HttpError(403, "Undangan baru saja dipakai orang lain. Minta undangan baru.");
+  if (inviter) await signal(env, [inviter]);
   return { name, token, epoch, inviter };
 }
 
@@ -252,6 +254,7 @@ export async function connect(env, me, rawOther) {
   if (counts.total >= LIMITS.links) throw new HttpError(429, "Batas jumlah koneksi tercapai.");
   const createdAt = nowIso();
   await env.DB.prepare("INSERT OR IGNORE INTO links (a, b, requested_by, status, created_at) VALUES (?,?,?,'pending',?)").bind(a, b, me, createdAt).run();
+  await signal(env, [me, other]);
   return { status: "outgoing", name: other, code: await pairCode(a, b, createdAt), created: true };
 }
 
@@ -264,6 +267,7 @@ export async function accept(env, me, rawOther) {
     .bind(nowIso(), a, b, other)
     .first();
   if (!r) throw new HttpError(404, `Tidak ada permintaan dari '${other}'.`);
+  await signal(env, [me, other]);
   return { status: "connected", name: other, code: await pairCode(a, b, r.created_at) };
 }
 
@@ -274,6 +278,7 @@ export async function unlink(env, me, rawOther, onlyIncoming) {
     ? await env.DB.prepare("DELETE FROM links WHERE a = ? AND b = ? AND status = 'pending' AND requested_by = ?").bind(a, b, other).run()
     : await env.DB.prepare("DELETE FROM links WHERE a = ? AND b = ?").bind(a, b).run();
   if (!res.meta.changes) throw new HttpError(404, `Tidak ada koneksi atau permintaan dengan '${other}'.`);
+  await signal(env, [me, other]);
   return { status: "removed", name: other };
 }
 

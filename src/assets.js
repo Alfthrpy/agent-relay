@@ -33,7 +33,7 @@ summary{cursor:pointer;font-weight:550}.help{color:var(--dim);margin:20px 0}.hel
 .more summary{list-style:none;color:var(--dim);font-weight:450;padding:8px;font-size:.9rem}.more summary:hover{color:var(--ink)}.more summary::-webkit-details-marker{display:none}.more[open] summary{display:none}
 .scroll{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column}
 .thread{list-style:none;margin:0;padding:0;width:100%;display:flex;flex-direction:column;gap:8px}.thread:has(.hello){flex:1}.msgcard{align-self:flex-start;max-width:min(640px,80%)}.msgcard a{display:block;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:12px 16px 10px;background:var(--bg)}.msgcard a:hover{border-color:#a9b1ad}.mine{align-self:flex-end}.mine a{background:var(--mine);border-color:transparent}.msgcard strong{font-weight:620;overflow-wrap:anywhere}
-.snip{color:var(--dim);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-top:2px}.mine .snip{color:inherit;opacity:.8}.meta{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:.82rem;color:var(--dim);margin-top:7px}.fresh,.seen{color:var(--acc);font-weight:600}.seen{display:inline-flex;align-items:center;gap:3px}.seen svg{width:14px;height:14px;stroke-width:2.6}.held,.hold strong{color:var(--warn)}.hold a{background:var(--warnbg);border-color:transparent}
+.snip{color:var(--dim);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-top:2px}.mine .snip{color:inherit;opacity:.8}.meta{display:flex;justify-content:flex-end;align-items:center;gap:5px;font-size:.78rem;line-height:1;color:var(--dim);margin-top:5px}.tick{display:inline-flex}.fresh{width:8px;height:8px;border-radius:50%;background:var(--acc)}.tick svg{width:17px;height:17px;stroke-width:2.2}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.fresh,.seen{color:var(--acc)}.held,.hold strong{color:var(--warn)}.hold a{background:var(--warnbg);border-color:transparent}
 .hello{margin:auto;max-width:44ch;text-align:center;color:var(--dim)}.hello strong{display:block;color:var(--ink);font-size:1.15rem;font-weight:620;margin-bottom:6px}.done{width:100%;margin:8px 0 0;text-align:right;font-size:.9rem;color:var(--acc);font-weight:550}.done.warn{color:var(--warn)}
 #send{flex:none;padding:0 16px 16px;width:100%}.box{border:1px solid #a9b1ad;border-radius:12px;background:var(--bg)}.box:focus-within{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}.over .box{border-color:var(--acc);background:var(--mine)}.box textarea{border:0;background:none;margin:0;padding:13px 16px 4px;resize:none;field-sizing:content;min-height:62px;max-height:38vh}.box textarea:focus{outline:0}
 .tools{display:flex;align-items:center;gap:2px;padding:4px 8px 8px}.filebtn{display:inline-flex;align-items:center;gap:7px;min-height:38px;margin:0;padding:6px 10px;border-radius:8px;position:relative;cursor:pointer;white-space:nowrap}.filebtn:hover{background:var(--hover)}.filebtn input{position:absolute;inset:0;margin:0;padding:0;opacity:0;cursor:pointer}.filebtn:focus-within{outline:2px solid var(--acc)}#count{margin-left:auto;padding:0 12px;color:var(--dim);font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#count.over-limit{color:var(--warn);font-weight:600}.go{background:var(--acc);border-color:var(--acc);color:var(--bg)}
@@ -155,44 +155,117 @@ export const JS = `(() => {
     show();
   }
 
+  // Jam setempat: hari ini "14.05", kemarin "Kemarin", selebihnya tanggal.
+  const clock = (root) => {
+    for (const t of root.querySelectorAll("time[datetime]")) {
+      const d = new Date(t.dateTime);
+      if (isNaN(d)) continue;
+      const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+      const days = Math.round((day(new Date()) - day(d)) / 864e5);
+      const hour = d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+      const date = days === 1 ? "Kemarin" : d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: days > 300 ? "numeric" : undefined });
+      t.textContent = days < 1 ? hour : t.closest("#people") ? date : date + ", " + hour;
+      t.title = d.toLocaleString("id-ID", { dateStyle: "full", timeStyle: "short" });
+    }
+  };
+  clock(document);
+
   // Percakapan selalu mulai dari yang terbaru, dan kiriman baru muncul tanpa muat ulang.
   const thread = $("thread");
   const scroll = $("scroll");
-  if (thread) {
-    scroll.scrollTop = scroll.scrollHeight;
-    const here = thread.closest("main").querySelector("[name=to]").value;
-    setInterval(async () => {
-      if (document.hidden) return;
+  const first = $("first");
+  if (thread) scroll.scrollTop = scroll.scrollHeight;
+  if (thread || first || $("people")) {
+    const here = thread ? "/app?t=" + encodeURIComponent(document.querySelector("#send [name=to]").value) : first ? "/app" : location.href;
+    const swap = (id, next) => {
+      const a = $(id);
+      const b = next.getElementById(id);
+      if (!a || !b || a.innerHTML === b.innerHTML) return;
+      // Fokus keyboard dikembalikan ke tautan yang sama. Tombol yang sedang dipakai jangan diganggu.
+      const at = a.contains(document.activeElement) ? document.activeElement : null;
+      const href = at && at.getAttribute("href");
+      if (at && !href) return;
+      a.replaceChildren(...b.childNodes);
+      if (href) [...a.querySelectorAll("a")].find((x) => x.getAttribute("href") === href)?.focus({ preventScroll: true });
+    };
+    let busy = false;
+    let again = false;
+    const refresh = async () => {
+      if (busy) return void (again = true);
+      busy = true;
       try {
-        const res = await fetch("/app?t=" + encodeURIComponent(here), { redirect: "error" });
-        if (!res.ok) return;
-        const next = new DOMParser().parseFromString(await res.text(), "text/html");
-        document.title = next.title;
-        const swap = (id) => {
-          const a = $(id);
-          const b = next.getElementById(id);
-          // Jangan ganggu fokus keyboard yang sedang ada di daftar.
-          if (!b || a.innerHTML === b.innerHTML || a.contains(document.activeElement)) return;
-          a.replaceChildren(...b.childNodes);
-        };
-        const bottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
-        swap("people");
-        swap("thread");
-        if (bottom) scroll.scrollTop = scroll.scrollHeight;
+        const res = await fetch(here, { redirect: "error" });
+        if (res.ok) {
+          const next = new DOMParser().parseFromString(await res.text(), "text/html");
+          clock(next);
+          if (first) {
+            const asks = (root) => root.querySelectorAll(".ask").length;
+            if (next.getElementById("thread") || asks(next) > asks(document)) location.href = "/app";
+          } else {
+            document.title = next.title;
+            const bottom = thread && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
+            swap("people", next);
+            if (thread) swap("thread", next);
+            if (bottom) scroll.scrollTop = scroll.scrollHeight;
+          }
+        }
       } catch {}
-    }, 30000);
-  }
+      busy = false;
+      if (again) {
+        again = false;
+        refresh();
+      }
+    };
 
-  // Layar pertama: begitu teman bergabung atau meminta terhubung, buka halaman terbaru.
-  if ($("first")) {
-    setInterval(async () => {
-      if (document.hidden) return;
-      try {
-        const res = await fetch("/app", { redirect: "error" });
-        const next = new DOMParser().parseFromString(await res.text(), "text/html");
-        if (res.ok && (next.getElementById("thread") || next.querySelectorAll(".ask").length > document.querySelectorAll(".ask").length)) location.href = "/app";
-      } catch {}
-    }, 15000);
+    // Server mendorong sinyal lewat WebSocket. Kalau putus, sambung lagi dan ambil yang terlewat.
+    let ws = null;
+    let tries = 0;
+    let timer = 0;
+    let alive = true;
+    const connect = () => {
+      clearTimeout(timer);
+      if (ws) return;
+      const s = (ws = new WebSocket(location.origin.replace(/^http/, "ws") + "/app/live"));
+      s.onopen = () => {
+        tries = 0;
+        alive = true;
+        refresh();
+      };
+      s.onmessage = (e) => {
+        alive = true;
+        if (e.data === "new") refresh();
+      };
+      s.onclose = () => {
+        if (ws !== s) return;
+        ws = null;
+        timer = setTimeout(connect, Math.min(30000, 1000 * 2 ** tries++) * (0.7 + Math.random() * 0.6));
+      };
+    };
+    const drop = () => {
+      const s = ws;
+      ws = null;
+      clearTimeout(timer);
+      if (s) s.close();
+    };
+    setInterval(() => {
+      if (!ws) return document.hidden ? undefined : refresh();
+      if (ws.readyState !== 1) return;
+      // Tidak ada balasan sejak ping terakhir: sambungannya mati diam-diam.
+      if (!alive) {
+        drop();
+        return connect();
+      }
+      alive = false;
+      ws.send("ping");
+    }, 25000);
+    document.addEventListener("visibilitychange", () => document.hidden || ws || connect());
+    addEventListener("online", () => {
+      drop();
+      connect();
+    });
+    addEventListener("pagehide", drop);
+    addEventListener("pageshow", (e) => e.persisted && connect());
+    connect();
   }
 
   // Kode dari tautan ada di #fragment, yang tidak pernah dikirim ke server atau log.
