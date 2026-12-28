@@ -272,13 +272,30 @@ async function threadPage(env, me, to, { focus = "main", sent, values, error, da
 // Halaman utama: percakapan terbaru. Tanpa teman, langsung langkah mulai.
 async function homePage(env, me, q) {
   const data = await chats(env, me);
-  if (!data.rows.length) return app(me, "Mulai", { data, main: start(data), focus: "main" });
+  if (!data.rows.length) return html(start(env, me, data));
   const t = q.get("t");
   return threadPage(env, me, t ?? data.rows[0].name, { data, focus: t == null ? "list" : "main" });
 }
 
-const start = () => `<div class="start"><h1>Undang satu teman untuk mulai</h1><p>Buat tautan, kirim ke orangnya. Begitu ia bergabung, kalian langsung bisa saling kirim konteks.</p>
-<form method="post" action="/app/people"><button name="do" value="invite">Buat tautan undangan</button></form><p class="next">Sambil menunggu, <a href="/app/settings">hubungkan AI-mu</a>.</p></div>`;
+// Layar pertama, selama belum punya teman: dua langkah dan contoh hasilnya.
+function start(env, me, data, { invite, error } = {}) {
+  const share = invite && `Gabung ke Relay biar AI kita bisa saling kirim konteks: ${invite.url}`;
+  const step1 = invite
+    ? `<p>Kirim tautan ini ke satu teman. Halaman ini terbuka sendiri begitu ia bergabung.</p><code class="url" id="inv">${esc(invite.url)}</code><div class="btns"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener noreferrer">Kirim lewat WhatsApp</a><button type="button" class="quiet" data-copy="inv">${I.copy}Salin tautan</button></div>`
+    : `<p>Ia cukup membuka tautan dan mengisi nama panggilan. Kalian langsung terhubung.</p><form method="post" action="/app/people"><button name="do" value="invite">Buat tautan undangan</button></form>`;
+  const asks = data.links.incoming.map((p) => `<div class="ask"><p><strong>${cap(p.name)}</strong> ingin terhubung. Cocokkan kode <strong>${esc(p.code)}</strong> lewat chat.</p>${personForm("accept", p.name, "Terima", "")}${personForm("reject", p.name, "Tolak")}</div>`).join("");
+  return doc(
+    "Mulai",
+    "first",
+    `<header><a class="brand" href="/app">${LOGO}Relay</a><a href="/app/people">Cari teman</a><a href="/app/settings">Pengaturan</a></header><main id="first"><div class="steps"><h1>Halo ${cap(me)}, dua langkah lagi</h1>${notes(error)}${asks}
+<section><h2>1. Undang satu teman</h2>${step1}</section>
+<section><h2>2. Hubungkan AI-mu</h2><p>Pilih yang kamu pakai. Cukup sekali.</p>${connectGuide(env)}</section></div>
+<aside class="demo"><h2>Nanti hasilnya seperti ini</h2><div class="say"><small>Kamu bilang ke AI-mu</small><p>kirim konteks login ini ke budi</p></div>
+<ol class="thread"><li class="msgcard mine"><div><strong>Endpoint login siap dipakai</strong><span class="snip">Token berlaku 15 menit. Form login bisa mulai disambungkan.</span><span class="meta"><span>14.02</span><span class="seen">${I.check}Dibaca</span></span></div></li>
+<li class="msgcard"><div><strong>Kalau token habis, error-nya apa?</strong><span class="meta"><span>Budi bertanya</span><span>14.05</span></span></div></li>
+<li class="msgcard mine"><div><strong>401 dengan kode token_expired</strong><span class="meta"><span>Dijawab AI-mu</span><span>14.05</span></span></div></li></ol><p class="dim">Contoh. AI Budi membaca semuanya langsung, tanpa file yang dikirim lewat chat.</p></aside></main>`
+  );
+}
 
 // Markdown dasar untuk dibaca manusia. Teks di-escape lebih dulu, lalu hanya tag tetap tanpa atribut yang ditambahkan.
 // Tautan, gambar, dan HTML sengaja tetap jadi teks biasa supaya alamat aslinya selalu terlihat.
@@ -408,6 +425,7 @@ function addFriend(data, me, { invite, others = [] } = {}) {
 
 async function peoplePage(env, me, { error, flash, invite } = {}) {
   const [data, all] = await Promise.all([chats(env, me), acc.people(env, me)]);
+  if (invite && !data.rows.length) return html(start(env, me, data, { invite }));
   const main = addFriend(data, me, { invite, others: all.filter((p) => p.status === "none") });
   return app(me, "Tambah teman", { data, current: "/people", main: main.replace('<div class="col">', () => `<div class="col">${notes(error, flash)}`), status: error ? 400 : 200 });
 }
