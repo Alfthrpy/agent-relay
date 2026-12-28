@@ -1,5 +1,5 @@
 // Uji CLI dengan HOME sementara: undangan, pemasangan hook, rotasi, dan pencopotan tanpa merusak config lain.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -64,6 +64,53 @@ r = run("invite");
 ok("perintah invite", /\/join#inv_/.test(r.out), r.out);
 r = run("web");
 ok("perintah web", /\/login#login_/.test(r.out), r.out);
+// Login lewat browser: "browser" di sini adalah fetch dengan sesi web akun yang sama.
+const cfgFile = path.join(home, ".agent-relay", "config.json");
+const mainKey = conf().token;
+const form = (p, body, cookie) => fetch(base + p, { method: "POST", redirect: "manual", headers: { origin: base, "cf-connecting-ip": "10.9.9.9", ...(cookie ? { cookie } : {}) }, body: new URLSearchParams(body) });
+const cookie = (await form("/login", { secret: mainKey })).headers.get("set-cookie").split(";")[0];
+const loginCli = async (act, input, a = ["login", "--agents", "claude"]) => {
+  const p = spawn(process.execPath, ["bin/agent-relay.mjs", ...a], { env: { ...env, AGENT_RELAY_NO_BROWSER: "1" } });
+  let out = "";
+  const link = new Promise((r) => {
+    const on = (d) => ((out += d), /\/cli\?\S+\n/.test(out) && r(new URL(out.match(/http\S+\/cli\?\S+/)[0])));
+    p.stdout.on("data", on);
+    p.stderr.on("data", on);
+  });
+  if (input === undefined) p.stdin.end();
+  else if (input) p.stdin.write(input);
+  const done = new Promise((r) => p.on("close", (code) => r({ code, get out() { return out; } })));
+  await act(await link, p);
+  const t = setTimeout(() => p.kill(), 15000);
+  const res = await done;
+  clearTimeout(t);
+  return res;
+};
+const press = (decision) => async (u) => {
+  const q = Object.fromEntries(u.searchParams);
+  const bad = await fetch(`http://127.0.0.1:${q.port}/?state=salah&code=x`);
+  ok("state yang salah diabaikan", bad.status === 404);
+  const ans = await form("/cli", { ...q, decision }, cookie);
+  const to = ans.headers.get("location");
+  if (!to) throw new Error(`/cli membalas ${ans.status}: ${(await ans.text()).replace(/<[^>]+>/g, " ").slice(-300)}`);
+  const end = await fetch(to, { redirect: "manual" });
+  if (decision === "approve") ok("browser kembali ke halaman Relay", end.status === 302 && end.headers.get("location") === `${base}/cli/done`, end.status);
+};
+r = await loginCli(press("deny"));
+ok("login ditolak: gagal jelas, config tetap", r.code === 1 && /ditolak/.test(r.out) && conf().token === mainKey, r.out);
+r = await loginCli(press("approve"));
+const dev1 = conf().token;
+ok("login lewat browser", r.code === 0 && r.out.includes(`Masuk sebagai ${name}`) && dev1 !== mainKey && !r.out.includes(dev1) && fs.readFileSync(path.join(home, ".claude.json"), "utf8").includes(dev1), r.out);
+const alive = (t) => fetch(`${base}/api/me`, { headers: { authorization: `Bearer ${t}` } }).then((q) => q.ok);
+ok("login terminal tidak mematikan kunci akun", await alive(mainKey));
+r = await loginCli(press("approve"));
+ok("login ulang mengganti kunci lama komputer ini", conf().token !== dev1 && !(await alive(dev1)) && (await alive(conf().token)));
+r = await loginCli(async () => {}, `salah\n${mainKey}\n`);
+ok("tanpa browser: kunci akun masih bisa ditempel", r.code === 0 && /bukan kunci akun/.test(r.out) && conf().token === mainKey, r.out);
+fs.rmSync(cfgFile);
+r = await loginCli(press("approve"), "\n", ["setup", "--agents", "claude"]);
+ok("wizard tanpa undangan diarahkan ke login", r.code === 0 && conf().name === name, r.out);
+
 r = run("rotate-token", "--yes", "--agents", "claude");
 ok("rotasi memperbarui config agent", conf().token !== token && fs.readFileSync(path.join(home, ".claude.json"), "utf8").includes(conf().token) && !r.out.includes(conf().token), r.out);
 r = run("uninstall", "--delete-account");

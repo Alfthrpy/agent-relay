@@ -5,11 +5,13 @@
 //   npx -y --allow-git=root github:Alfthrpy/agent-relay            wizard (pertama kali) atau menu
 //   npx -y --allow-git=root github:Alfthrpy/agent-relay help       semua perintah
 
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const DEFAULT_URL = "https://agent-relay.alfthr378.workers.dev";
 const SERVER_KEY = "agent-relay";
@@ -415,7 +417,9 @@ async function setup() {
   }
   say(bold("agent-relay") + dim("  kirim konteks antar agent coding (Claude Code, OpenCode, Antigravity)"));
   say();
-  const invite = String(args.invite || (await ask("Tautan atau kode undangan dari temanmu", ""))).replace(/^.*#/, "").trim();
+  const answer = args.invite || (await ask("Tautan atau kode undangan dari temanmu (Enter kalau sudah punya akun)", ""));
+  if (!answer && !args.name && !inputClosed) return login();
+  const invite = String(answer).replace(/^.*#/, "").trim();
   say(bold("1. Nama kamu"));
   for (;;) {
     const name = String(args.name || (await ask("Nama (huruf kecil, mis. budi)", ""))).toLowerCase();
@@ -446,14 +450,91 @@ async function setup() {
 
 // ---------- akun ----------
 
+function openBrowser(url) {
+  if (process.env.AGENT_RELAY_NO_BROWSER) return;
+  const [cmd, a] = IS_WIN ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+  try {
+    const p = spawn(cmd, a, { stdio: "ignore", detached: true });
+    p.on("error", () => {}); // tautannya tetap tercetak
+    p.unref();
+  } catch {
+    // sama
+  }
+}
+
+// Browser mengirim kode ke 127.0.0.1, lalu kode ditukar dengan kunci khusus komputer ini.
+async function browserLogin() {
+  const base = String(args.url || process.env.AGENT_RELAY_URL || DEFAULT_URL).replace(/\/+$/, "");
+  const verifier = randomBytes(32).toString("base64url");
+  const state = randomBytes(24).toString("base64url");
+  let settle;
+  const result = new Promise((resolve, reject) => (settle = { resolve, reject }));
+  result.catch(() => {});
+  let used = false;
+  const server = http.createServer(async (req, res) => {
+    const q = new URL(req.url, "http://127.0.0.1").searchParams;
+    const reply = (status, text, headers = {}) => res.writeHead(status, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", connection: "close", ...headers }).end(text);
+    if (q.get("state") !== state || used) return reply(404, "Tidak ditemukan.");
+    used = true;
+    if (!q.get("code")) {
+      reply(200, "Login ditolak. Halaman ini boleh ditutup.");
+      return settle.reject(new Error("Login ditolak di browser."));
+    }
+    try {
+      const r = await call(null, "/cli/token", { code: q.get("code"), verifier });
+      reply(302, "", { location: `${base}/cli/done` });
+      settle.resolve(r);
+    } catch (e) {
+      reply(400, e.message);
+      settle.reject(e);
+    }
+  });
+  await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const url = `${base}/cli?${new URLSearchParams({ port: server.address().port, state, challenge, label: os.hostname().slice(0, 40) })}`;
+  say("Browser akan terbuka. Tekan Izinkan di sana. Kalau tidak terbuka, buka tautan ini di komputer ini:");
+  say(`  ${url}`);
+  openBrowser(url);
+  const timer = setTimeout(() => settle.reject(new Error("Tidak ada jawaban dari browser dalam 5 menit. Jalankan lagi perintahnya.")), 5 * 60e3);
+  try {
+    // Cadangan untuk komputer tanpa browser (mis. lewat SSH): kunci akun tetap bisa ditempel.
+    const pasted = inputClosed ? new Promise(() => {}) : pasteKey();
+    return await Promise.race([result, pasted]);
+  } finally {
+    waiting = null;
+    clearTimeout(timer);
+    server.close();
+    // Beri waktu halaman terakhir terkirim, lalu putus sambungan yang dibiarkan terbuka browser.
+    setTimeout(() => server.closeAllConnections?.(), 1000);
+  }
+}
+
+async function pasteKey() {
+  for (;;) {
+    const token = await ask("Menunggu browser (atau tempel kunci akun di sini)", "");
+    if (inputClosed && !token) return new Promise(() => {});
+    if (!token) continue;
+    if (!/^relay_\S{20,}$/.test(token)) fail("Itu bukan kunci akun. Kuncinya diawali relay_.");
+    else {
+      try {
+        const me = await call({ token }, "/api/me");
+        return { name: me.name, url: me.url, token };
+      } catch (e) {
+        fail(e.message);
+      }
+    }
+  }
+}
+
 async function login() {
-  const token = (await ask("Tempel token relay (dari halaman web)", "")).trim();
-  if (!/^relay_\S{20,}$/.test(token)) throw new Error("Token tidak valid.");
-  const probe = { token };
-  const me = await call(probe, "/api/me");
-  const cfg = { name: me.name, url: me.url, server: me.url.replace(/\/mcp$/, ""), token };
+  const old = readConfig();
+  const r = await browserLogin();
+  const cfg = { name: r.name, url: r.url, server: r.url.replace(/\/mcp$/, ""), token: r.token };
   saveConfig(cfg);
-  ok(`Masuk sebagai ${bold(me.name)}.`);
+  say();
+  ok(`Masuk sebagai ${bold(r.name)}.`);
+  // Login ulang tidak meninggalkan kunci lama komputer ini.
+  if (old?.token && old.token !== r.token) await call(old, "/api/end-device", {}).catch(() => {});
   installAgents(cfg, await chooseAgents());
 }
 
@@ -575,7 +656,7 @@ function help() {
   ${CMD} send <nama> <file.md>   kirim satu file ke teman
   ${CMD} invite                  undang satu teman
   ${CMD} web                     tautan masuk ke halaman web
-  ${CMD} login                   pakai akun yang dibuat lewat web
+  ${CMD} login                   masuk ke akun yang sudah ada lewat browser
   ${CMD} rotate-token [--yes]    ganti token kalau bocor
   ${CMD} status                  siapa saja koneksimu
   ${CMD} connect <nama>...       minta terhubung

@@ -24,6 +24,7 @@ export const LIMITS = {
   signupPerDay: 30,
   invitesOpen: 20,
   inviteDays: 7,
+  devices: 20, // komputer yang login lewat terminal, per akun
   history: 50,
   groupTitle: 60,
   category: 24,
@@ -46,6 +47,11 @@ const enc = new TextEncoder();
 export async function sha256Hex(text) {
   const buf = await crypto.subtle.digest("SHA-256", enc.encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function sha256B64url(text) {
+  const buf = await crypto.subtle.digest("SHA-256", enc.encode(text));
+  return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 export function randomB64url(bytes) {

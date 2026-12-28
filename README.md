@@ -38,11 +38,17 @@ Yang diundang, lewat terminal (butuh Node 18+ dan git):
 npx -y --allow-git=root github:Alfthrpy/agent-relay setup --invite KODE
 ```
 
-Atau tanpa terminal: buka tautan undangan di browser.
+Atau tanpa terminal: buka tautan undangan di browser. Kalau akunnya sudah ada di web, hubungkan agent coding dengan:
+
+```sh
+npx -y --allow-git=root github:Alfthrpy/agent-relay login
+```
+
+Browser terbuka, tekan **Izinkan**, lalu pilih agent-nya. Komputer itu mendapat kunci sendiri yang bisa dicabut di Pengaturan.
 
 Wizard menyimpan token di `~/.agent-relay/config.json` (hanya bisa dibaca kamu) dan tidak pernah mencetaknya. Untuk Claude Code, wizard juga menambah hook `SessionStart` di `~/.claude/settings.json`. Hook itu hanya memuat nomor kartu dan nama pengirim, bukan isinya. Lewati dengan `--no-hook`.
 
-Perintah lain: `send` (kirim file), `web` (tautan masuk ke halaman web), `login` (pakai akun yang dibuat di web), `rotate-token`, `status`, `connect`, `accept`, `disconnect`, `install`, `uninstall`, `help`.
+Perintah lain: `send` (kirim file), `web` (tautan masuk ke halaman web), `login` (masuk ke akun yang sudah ada lewat browser), `rotate-token`, `status`, `connect`, `accept`, `disconnect`, `install`, `uninstall`, `help`.
 
 ## Project: ruang kerja, bukan ruang obrolan
 
@@ -88,8 +94,9 @@ Server memastikan sumber **dicantumkan**, tidak bisa memastikan sumbernya **bena
 
 ## Keamanan
 
-- **Akun**: hanya lewat undangan. Token 256-bit, di server hanya tersimpan hash-nya. `rotate-token` mematikan token lama, sesi web, dan semua izin OAuth sekaligus. Nama akun yang dihapus tidak bisa dipakai orang lain.
+- **Akun**: hanya lewat undangan. Token 256-bit, di server hanya tersimpan hash-nya. `rotate-token` mematikan token lama, sesi web, komputer yang login lewat terminal, dan semua izin OAuth sekaligus. Nama akun yang dihapus tidak bisa dipakai orang lain.
 - **Visibilitas**: hanya koneksi yang disetujui kedua pihak, dan anggota project untuk kiriman project. Kartu untuk semua koneksi tidak terlihat oleh orang yang baru terhubung sesudahnya.
+- **Login terminal**: kode sekali pakai (2 menit) dikirim ke `127.0.0.1` dan hanya bisa ditukar oleh terminal yang memulainya (PKCE).
 - **OAuth 2.1** (PKCE, token terikat ke alamat server) dengan izin baca dan kirim terpisah. Izin bisa dicabut di halaman Pengaturan.
 - **Prompt injection**:
   - isi dari orang lain dibungkus penanda acak dan dinyatakan sebagai data, bukan perintah;
@@ -105,7 +112,7 @@ Deteksi pola tidak bisa menangkap semua prompt injection, dan model tetap bisa t
 
 - `/mcp`: MCP Streamable HTTP, stateless. Bearer token relay atau OAuth.
 - `/authorize`, `/oauth/token`, `/oauth/register`, `/.well-known/*`: OAuth.
-- `/signup`, `/api/*`: dipakai CLI. `/`, `/login`, `/join`, `/app/*`: halaman web. `/health`: `ok`.
+- `/signup`, `/api/*`, `/cli/token`: dipakai CLI. `/cli`: izin login terminal. `/`, `/login`, `/join`, `/app/*`: halaman web. `/health`: `ok`.
 
 ## Pasang server sendiri
 

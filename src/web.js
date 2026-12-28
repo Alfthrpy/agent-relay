@@ -170,7 +170,7 @@ async function form(request, env) {
   return new URLSearchParams(await readLimited(request, LIMITS.form));
 }
 
-const safeNext = (v) => (typeof v === "string" && v.length < 4000 && (v.startsWith("/authorize?") || v === "/app") ? v : "/app");
+const safeNext = (v) => (typeof v === "string" && v.length < 4000 && (v.startsWith("/authorize?") || v.startsWith("/cli?") || v === "/app") ? v : "/app");
 
 // ---------- masuk dan daftar ----------
 
@@ -211,7 +211,7 @@ const connectGuide = (env) => {
   return `<div class="guide">
 <details name="ai" open><summary>Claude (web dan aplikasi)</summary><ol><li>Buka Settings, lalu Connectors, lalu Add custom connector.</li><li>Tempel alamat ini, lalu tekan Izinkan saat diminta.${url}</li></ol></details>
 <details name="ai"><summary>ChatGPT</summary><ol><li>Nyalakan Developer mode di Settings. Di akun kantor, admin yang mengaktifkannya.</li><li>Tekan tombol tambah, lalu Add custom MCP server.</li><li>Tempel <code>${esc(env.PUBLIC_URL)}/mcp</code>, pilih OAuth, lalu tekan Izinkan.</li></ol></details>
-<details name="ai"><summary>Claude Code, OpenCode, Antigravity</summary><p>Jalankan di terminal, lalu tempel kunci akunmu saat diminta:</p><pre>${esc(SETUP_CMD)} login</pre></details>
+<details name="ai"><summary>Claude Code, OpenCode, Antigravity</summary><p>Jalankan di terminal. Browser akan terbuka, lalu tekan <strong>Izinkan</strong>:</p><pre>${esc(SETUP_CMD)} login</pre></details>
 <details name="ai"><summary>Gemini dan AI lain</summary><p>Tidak perlu dihubungkan. Untuk mengirim, buka teman atau project lalu tekan <strong>Kirim manual</strong>. Untuk menerima, tekan <strong>Salin untuk AI</strong> lalu tempel ke AI-mu.</p></details></div>
 <p class="dim">Setelah terhubung, cukup bilang ke AI-mu: <strong>“kirim konteks ini ke budi”</strong> atau <strong>“cek inbox relay”</strong>.</p>`;
 };
@@ -546,12 +546,19 @@ async function peoplePage(env, me, { error, flash, invite } = {}) {
 }
 
 async function settingsPage(env, me, { error, flash } = {}) {
-  const [data, u, grants] = await Promise.all([
+  const [data, u, grants, devices] = await Promise.all([
     chats(env, me),
     env.DB.prepare("SELECT webhook FROM users WHERE name = ?").bind(me).first(),
     env.OAUTH_PROVIDER.listUserGrants(me, { limit: 50 }),
+    acc.listDevices(env, me),
   ]);
-  const apps = grants.items
+  const computers = devices
+    .map(
+      (d) => `<li><span class="body"><strong>${esc(d.label)}</strong><small>Lewat terminal, ${ago(d.created_at)}</small></span>
+<form method="post" action="/app/settings"><input type="hidden" name="device" value="${d.id}"><button name="do" value="undevice" class="quiet">Cabut izin</button></form></li>`
+    )
+    .join("");
+  const apps = computers + grants.items
     .map(
       (g) => `<li><span class="body"><strong>${esc(g.metadata?.client || "Aplikasi")}</strong><small>${g.scope.includes("relay:write") ? "Bisa membaca dan mengirim" : "Hanya membaca"}</small></span>
 <form method="post" action="/app/settings"><input type="hidden" name="grant" value="${esc(g.id)}"><button name="do" value="revoke" class="quiet">Cabut izin</button></form></li>`
@@ -631,6 +638,32 @@ ${d.redirectIsLoopback ? '<p class="msg warn">Akses dikirim ke program di komput
     }
     throw e;
   }
+}
+
+// ---------- izin login terminal ----------
+
+async function terminalLogin(request, env) {
+  const url = new URL(request.url);
+  const auth = await acc.authenticateSession(request, env);
+  if (request.method === "GET") {
+    const d = acc.deviceRequest(url.searchParams);
+    if (!auth) return loginPage(url.pathname + url.search);
+    const keep = ["port", "state", "challenge", "label"].map((k) => `<input type="hidden" name="${k}" value="${esc(d[k])}">`).join("");
+    return html(
+      page(
+        "Hubungkan terminal ini?",
+        `<p class="lead">AI di <strong>${esc(d.label)}</strong> akan membaca dan mengirim sebagai <strong>${esc(auth.owner)}</strong>.</p>
+<p class="msg warn">Lanjutkan hanya kalau kamu baru saja menjalankan perintah login di komputer ini.</p>
+<form method="post" action="/cli">${keep}<div class="btns"><button name="decision" value="approve">Izinkan</button><button name="decision" value="deny" class="quiet">Tolak</button></div></form><p class="dim">Izinnya bisa dicabut kapan saja di Pengaturan.</p>`
+      ),
+      { oauth: true }
+    );
+  }
+  const f = await form(request, env);
+  if (!auth) throw new HttpError(401, "Sesi habis. Jalankan lagi perintah login di terminal.");
+  const d = acc.deviceRequest(f);
+  const answer = f.get("decision") === "approve" ? { code: await acc.approveDevice(env, auth, d) } : { denied: "1" };
+  return redirect(`http://127.0.0.1:${d.port}/?${new URLSearchParams({ state: d.state, ...answer })}`);
 }
 
 // "12.0" = keputusan pertama di kartu #12.
@@ -779,6 +812,10 @@ async function post(request, env, ctx, path, auth) {
         await env.OAUTH_PROVIDER.revokeGrant(String(f.get("grant") || ""), me);
         return settingsPage(env, me, { flash: "Izin aplikasi dicabut." });
       }
+      if (action === "undevice") {
+        await acc.revokeDevice(env, me, Number(f.get("device")));
+        return settingsPage(env, me, { flash: "Izin komputer dicabut." });
+      }
       if (action === "rotate") {
         const r = await acc.rotateToken(env, me);
         ctx.waitUntil(revokeAllGrants(env, me));
@@ -812,8 +849,10 @@ export async function handleWeb(request, env, ctx) {
     if (path === "/inter.woff2") return new Response(FONT, { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
     if (path === "/robots.txt") return asset("User-agent: *\nDisallow: /\n", "text/plain");
     if (request.method !== "GET" && !isPost) throw new HttpError(405, "Metode tidak didukung.");
-    if (isPost && ["/login", "/join", "/authorize"].includes(path)) await limited(env.RL_AUTH, `web:${clientIp(request)}`);
+    if (isPost && ["/login", "/join", "/authorize", "/cli"].includes(path)) await limited(env.RL_AUTH, `web:${clientIp(request)}`);
 
+    if (path === "/cli") return await terminalLogin(request, env);
+    if (path === "/cli/done") return html(page("Terminal terhubung", `<p class="lead">Kembali ke terminal untuk memilih AI yang mau dipasangi Relay. Halaman ini boleh ditutup.</p><a class="btn wide" href="/app">Buka Relay</a>`));
     if (path === "/authorize") return await authorize(request, env);
     if (path === "/login") {
       if (!isPost) return loginPage("/app");

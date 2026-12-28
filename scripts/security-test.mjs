@@ -309,9 +309,43 @@ for (const [label, versionNegotiation] of [["lama", undefined], ["2026-07-28", {
   }
 }
 
+// --- login terminal lewat browser ---
+const verifier = randomBytes(32).toString("base64url");
+const dev = { port: "45678", state: randomBytes(24).toString("base64url"), challenge: createHash("sha256").update(verifier).digest("base64url"), label: "Laptop <b>Budi</b>" };
+const cliUrl = (o = {}) => `/cli?${new URLSearchParams({ ...dev, ...o })}`;
+const approve = async (o = {}) => new URL((await web("/cli", { cookie: sb.cookie, form: { ...dev, decision: "approve", ...o } })).headers.get("location"));
+r = await web(cliUrl());
+ok("izin terminal: harus masuk dulu", /name="secret"/.test(r.text) && r.text.includes('value="/cli?'), r.text);
+r = await web(cliUrl(), { cookie: sb.cookie });
+ok("izin terminal: halaman aman", r.text.includes("Izinkan") && r.text.includes(bn) && !r.text.includes("<b>Budi</b>"), r.text);
+ok("izin terminal: port atau challenge aneh ditolak", (await web(cliUrl({ port: "80" }), { cookie: sb.cookie })).status === 400 && (await web(cliUrl({ port: "1@evil.test" }), { cookie: sb.cookie })).status === 400 && (await web(cliUrl({ challenge: "x" }), { cookie: sb.cookie })).status === 400);
+ok("izin terminal: form dari situs lain ditolak", (await web("/cli", { cookie: sb.cookie, form: { ...dev, decision: "approve" }, origin: "https://evil.test" })).status === 403);
+let back = await approve({ decision: "deny" });
+ok("izin terminal: tolak tidak memberi kode", back.host === "127.0.0.1:45678" && !back.searchParams.has("code") && back.searchParams.get("denied") === "1", back);
+back = await approve();
+ok("izin terminal: kode hanya ke komputer sendiri", back.host === "127.0.0.1:45678" && back.searchParams.get("state") === dev.state && /^cli_/.test(back.searchParams.get("code")), back);
+r = await post("/cli/token", null, { code: back.searchParams.get("code"), verifier: randomBytes(32).toString("base64url") });
+ok("kode terminal tanpa verifier yang cocok ditolak", r.status === 400 && !/relay_/.test(r.text), r.text);
+ok("kode terminal hangus setelah dicoba", (await post("/cli/token", null, { code: back.searchParams.get("code"), verifier })).status === 400);
+const twice = (await approve()).searchParams.get("code");
+const both = await Promise.all([0, 1].map(() => post("/cli/token", null, { code: twice, verifier })));
+const D = both.find((q) => q.status === 201)?.json.token;
+ok("kode terminal hanya sekali pakai", both.filter((q) => q.status === 201).length === 1, both.map((q) => q.status));
+ok("kunci komputer berlaku, kunci akun tetap", /Kamu:/.test((await tool(D, "handoff_inbox")).text) && /Kamu:/.test((await tool(B, "handoff_inbox")).text));
+ok("mengakhiri komputer tidak menyentuh kunci akun", (await post("/api/end-device", B)).json.ended === false && (await post("/api/end-device", D)).json.ended === true && (await tool(D, "handoff_inbox")).status === 401 && /Kamu:/.test((await tool(B, "handoff_inbox")).text));
+const D2 = (await post("/cli/token", null, { code: (await approve()).searchParams.get("code"), verifier })).json.token;
+const D3 = (await post("/cli/token", null, { code: (await approve()).searchParams.get("code"), verifier })).json.token;
+const devId = (await web("/app/settings", { cookie: sb.cookie })).text.match(/name="device" value="(\d+)"/)?.[1];
+await fetch(`${base}/app/settings`, { method: "POST", redirect: "manual", headers: { origin: base, cookie: (await login(A)).cookie }, body: new URLSearchParams({ do: "undevice", device: devId }) });
+ok("komputer orang lain tidak bisa dicabut", /Kamu:/.test((await tool(D3, "handoff_inbox")).text));
+await web("/app/settings", { cookie: sb.cookie, form: { do: "undevice", device: devId } });
+ok("cabut satu komputer di Pengaturan", (await tool(D3, "handoff_inbox")).status === 401 && /Kamu:/.test((await tool(D2, "handoff_inbox")).text));
+const late = (await approve()).searchParams.get("code");
+
 // --- rotasi dan hapus ---
 const B2 = (await post("/api/rotate-token", B)).json.token;
 ok("token lama mati setelah rotasi", (await tool(B, "handoff_inbox")).status === 401);
+ok("komputer dan kode terminal mati setelah rotasi", (await tool(D2, "handoff_inbox")).status === 401 && (await post("/cli/token", null, { code: late, verifier })).status === 400);
 ok("izin OAuth mati setelah rotasi", (await tool(rw.tok.access_token, "handoff_inbox")).status === 401);
 ok("sesi web mati setelah rotasi", (await web("/app", { cookie: sb.cookie })).headers.get("location") === "/login");
 ok("token baru berlaku", /Kamu:/.test((await tool(B2, "handoff_inbox")).text));

@@ -1,7 +1,8 @@
 // Akun, undangan, koneksi, sesi web, dan notifikasi. Dipakai CLI (/api/*) dan halaman web.
 
 import { signal } from "./signal.js";
-import { HttpError, LIMITS, NAME_RE, RESERVED, clientIp, isoIn, json, nowIso, randomB64url, readLimited, sha256Hex } from "./lib.js";
+import { HttpError, LIMITS, NAME_RE, RESERVED, clientIp, isoIn, json, nowIso, randomB64url, readLimited, sha256B64url, sha256Hex } from "./lib.js";
+import { oneLine } from "./safety.js";
 import * as projects from "./projects.js";
 import { QUARANTINED, RECEIVED, UNREAD } from "./visibility.js";
 
@@ -13,7 +14,13 @@ const newToken = (name) => `relay_${name.replace(/[^a-z0-9]/g, "").slice(0, 8)}_
 export async function authenticateToken(request, env) {
   const m = (request.headers.get("authorization") || "").match(/^Bearer\s+(relay_\S{20,190})$/i);
   if (!m) return null;
-  const row = await env.DB.prepare("SELECT name, epoch FROM users WHERE token_hash = ?").bind(await sha256Hex(m[1])).first();
+  // Kunci akun, atau kunci satu komputer dari login terminal.
+  const row = await env.DB.prepare(
+    `SELECT name, epoch FROM users WHERE token_hash = ?1
+     UNION ALL SELECT u.name, u.epoch FROM devices d JOIN users u ON u.name = d.name AND u.epoch = d.epoch WHERE d.token_hash = ?1 LIMIT 1`
+  )
+    .bind(await sha256Hex(m[1]))
+    .first();
   return row ? { owner: row.name, epoch: row.epoch, via: "cli", canWrite: true } : null;
 }
 
@@ -162,7 +169,53 @@ export async function redeemLogin(env, secret) {
   return env.DB.prepare("SELECT name, epoch FROM users WHERE name = ? AND epoch = ?").bind(row.name, row.epoch).first();
 }
 
-// Token baru; token lama, semua sesi web, dan semua izin OAuth langsung mati.
+// ---------- login terminal lewat browser ----------
+//
+// Terminal membuka /cli dengan challenge miliknya, pemilik akun menekan Izinkan, lalu kodenya dikirim ke 127.0.0.1.
+// Kode tanpa verifier yang cocok tidak berguna, jadi tautan /cli buatan orang lain tidak bisa mencuri akses.
+
+export function deviceRequest(q) {
+  const port = Number(q.get("port"));
+  const state = q.get("state") || "";
+  const challenge = q.get("challenge") || "";
+  if (!Number.isInteger(port) || port < 1024 || port > 65535 || !/^[\w-]{20,64}$/.test(state) || !/^[\w-]{43}$/.test(challenge)) throw new HttpError(400, "Tautan login ini tidak lengkap. Jalankan lagi perintah login di terminal.");
+  return { port, state, challenge, label: oneLine(q.get("label") || "").slice(0, 40) || "Komputer" };
+}
+
+export async function approveDevice(env, auth, { challenge, label }) {
+  const n = await env.DB.prepare("SELECT count(*) AS n FROM devices WHERE name = ? AND epoch = ?").bind(auth.owner, auth.epoch).first();
+  if (n.n >= LIMITS.devices) throw new HttpError(429, "Terlalu banyak komputer yang terhubung. Cabut yang tidak dipakai di Pengaturan, lalu ulangi.");
+  const code = `cli_${randomB64url(32)}`;
+  await env.DB.prepare("INSERT INTO device_codes (code_hash, name, epoch, challenge, label, expires_at) VALUES (?,?,?,?,?,?)")
+    .bind(await sha256Hex(code), auth.owner, auth.epoch, challenge, label, isoIn(2 * 60e3))
+    .run();
+  return code;
+}
+
+export async function redeemDevice(request, env) {
+  let body;
+  try {
+    body = JSON.parse(await readLimited(request, 4096));
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+  }
+  const bad = () => new HttpError(400, "Kode login tidak valid atau kedaluwarsa. Jalankan lagi perintah login.");
+  if (typeof body?.code !== "string" || typeof body.verifier !== "string" || !/^[\w-]{43,128}$/.test(body.verifier)) throw bad();
+  // Kode dihapus lebih dulu, jadi hanya sekali pakai walau verifier-nya salah.
+  const row = await env.DB.prepare("DELETE FROM device_codes WHERE code_hash = ? AND expires_at > ? RETURNING name, epoch, challenge, label").bind(await sha256Hex(body.code), nowIso()).first();
+  if (!row || (await sha256B64url(body.verifier)) !== row.challenge) throw bad();
+  const token = newToken(row.name);
+  const r = await env.DB.prepare("INSERT INTO devices (token_hash, name, epoch, label, created_at) SELECT ?, name, epoch, ?, ? FROM users WHERE name = ? AND epoch = ?")
+    .bind(await sha256Hex(token), row.label, nowIso(), row.name, row.epoch)
+    .run();
+  if (!r.meta.changes) throw bad();
+  return { name: row.name, token, url: `${env.PUBLIC_URL}/mcp` };
+}
+
+export const listDevices = async (env, me) => (await env.DB.prepare("SELECT id, label, created_at FROM devices WHERE name = ? ORDER BY id DESC").bind(me).all()).results;
+export const revokeDevice = (env, me, id) => env.DB.prepare("DELETE FROM devices WHERE id = ? AND name = ?").bind(id, me).run();
+
+// Token baru; token lama, semua sesi web, semua komputer, dan semua izin OAuth langsung mati.
 export async function rotateToken(env, me) {
   const token = newToken(me);
   const epoch = newEpoch();
@@ -170,6 +223,8 @@ export async function rotateToken(env, me) {
     env.DB.prepare("UPDATE users SET token_hash = ?, epoch = ? WHERE name = ?").bind(await sha256Hex(token), epoch, me),
     env.DB.prepare("DELETE FROM web_sessions WHERE name = ?").bind(me),
     env.DB.prepare("DELETE FROM login_codes WHERE name = ?").bind(me),
+    env.DB.prepare("DELETE FROM devices WHERE name = ?").bind(me),
+    env.DB.prepare("DELETE FROM device_codes WHERE name = ?").bind(me),
     env.DB.prepare("DELETE FROM invites WHERE created_by = ? AND used_by IS NULL").bind(me),
   ]);
   return { name: me, token, epoch };
@@ -194,6 +249,8 @@ export async function deleteAccount(env, me, confirm) {
     env.DB.prepare("DELETE FROM seen WHERE name = ?1 OR chat = ?1").bind(me),
     env.DB.prepare("DELETE FROM web_sessions WHERE name = ?").bind(me),
     env.DB.prepare("DELETE FROM login_codes WHERE name = ?").bind(me),
+    env.DB.prepare("DELETE FROM devices WHERE name = ?").bind(me),
+    env.DB.prepare("DELETE FROM device_codes WHERE name = ?").bind(me),
     env.DB.prepare("DELETE FROM users WHERE name = ?").bind(me),
     env.DB.prepare("INSERT OR IGNORE INTO retired_names (name) VALUES (?)").bind(me),
   ]);
@@ -396,6 +453,12 @@ export async function handleApi(request, env, auth, path) {
       return json(await createInvite(env, me), 201);
     case "/api/login-code":
       return json(await createLoginCode(env, auth), 201);
+    // Komputer ini login ulang: kunci lamanya dimatikan. Kunci akun tidak tersentuh.
+    case "/api/end-device": {
+      const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      const r = await env.DB.prepare("DELETE FROM devices WHERE token_hash = ? AND name = ?").bind(await sha256Hex(token), me).run();
+      return json({ ended: r.meta.changes > 0 });
+    }
     case "/api/rotate-token": {
       const { name, token } = await rotateToken(env, me);
       return json({ name, token });

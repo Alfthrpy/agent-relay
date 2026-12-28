@@ -2,12 +2,13 @@
 //
 //   /mcp                      tool MCP. Token relay_ (CLI) atau OAuth (AI di web)
 //   /authorize, /oauth/*      login OAuth 2.1 untuk Claude, ChatGPT, dan klien MCP lain
-//   /signup, /api/*           dipakai CLI
+//   /signup, /api/*, /cli/token  dipakai CLI
+//   /cli                      izin login terminal lewat browser
 //   /, /login, /join, /app/*  halaman web untuk manusia, termasuk pengguna AI tanpa MCP
 
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { HttpError, clientIp, json, limited, nowIso, isoIn } from "./lib.js";
-import { authenticateProps, authenticateToken, handleApi, handleSignup } from "./accounts.js";
+import { authenticateProps, authenticateToken, handleApi, handleSignup, redeemDevice } from "./accounts.js";
 import { handleMcp } from "./mcp.js";
 import { handleWeb } from "./web.js";
 import { openLive } from "./live.js";
@@ -60,6 +61,11 @@ async function app(request, env, ctx) {
     await limited(env.RL_AUTH, `signup:${clientIp(request)}`);
     return handleSignup(request, env);
   }
+  if (path === "/cli/token") {
+    if (request.method !== "POST") return json({ error: "Metode tidak didukung." }, 405);
+    await limited(env.RL_AUTH, `cli:${clientIp(request)}`);
+    return json(await redeemDevice(request, env), 201);
+  }
   if (path.startsWith("/api/")) {
     const auth = await authenticateToken(request, env);
     if (!auth) return json({ error: "Token tidak valid. Jalankan setup lagi." }, 401);
@@ -102,6 +108,7 @@ export default {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM web_sessions WHERE expires_at <= ?").bind(now),
       env.DB.prepare("DELETE FROM login_codes WHERE expires_at <= ?").bind(now),
+      env.DB.prepare("DELETE FROM device_codes WHERE expires_at <= ?").bind(now),
       env.DB.prepare("DELETE FROM invites WHERE expires_at <= ?").bind(now),
       env.DB.prepare("DELETE FROM audit WHERE ts <= ?").bind(isoIn(-90 * DAY * 1000)),
     ]);
