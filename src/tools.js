@@ -120,7 +120,7 @@ export async function listSent(env, me, limit = 50) {
 // Percakapan dengan satu teman, terbaru dulu. "*" berisi kiriman saya untuk semua koneksi.
 export async function listThread(env, me, peer, limit = 50) {
   const { results } = await env.DB.prepare(
-    `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.title, h.summary, h.created_at, h.flags, ${QUARANTINED} AS quarantined,
+    `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.title, h.summary, h.created_at, h.flags, h.files, ${QUARANTINED} AS quarantined,
             EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = CASE WHEN h.from_owner = ?1 THEN h.to_owner ELSE ?1 END) AS is_read
      FROM handoffs h
      WHERE (h.from_owner = ?2 AND ${LINKED}) OR (h.from_owner = ?1 AND (h.to_owner = ?2 OR (?2 = '*' AND h.to_owner IS NULL)))
@@ -174,7 +174,7 @@ export const TOOLS = [
           items: { anyOf: [{ type: "string" }, { type: "object", properties: { path: { type: "string" }, note: { type: "string" } }, required: ["path"] }] },
         },
         refs: { type: "object", properties: { branch: { type: "string" }, commit: { type: "string" }, pr: { type: "string" } } },
-        detail: { type: "string", maxLength: LIMITS.detail, description: "opsional, markdown; tempat isi file .md utuh kalau pemilikmu minta mengirim file. Hanya dibaca kalau diminta" },
+        detail: { type: "string", maxLength: LIMITS.detail, description: "opsional, markdown; tempat isi file .md utuh kalau pemilikmu minta mengirim file, dengan nama filenya di files. Hanya dibaca kalau diminta" },
         tags: listOfStrings("label"),
         reply_to: { type: "integer", description: "id kartu/pertanyaan yang dijawab" },
       },

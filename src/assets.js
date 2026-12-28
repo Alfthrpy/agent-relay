@@ -43,10 +43,15 @@ summary{cursor:pointer;font-weight:550}.help{color:var(--dim);margin:20px 0}.hel
 #first{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:calc(100dvh - 52px)}.steps{padding:28px 24px;width:100%}.steps h1{margin-bottom:20px}.steps section{margin-bottom:26px}.steps h2{font-size:1.12rem}.steps section>p{color:var(--dim)}
 .demo{background:var(--side);border-left:1px solid var(--line);padding:28px 24px}.demo h2{margin-bottom:16px}.demo .thread{margin:0 0 16px}.msgcard>div{border:1px solid var(--line);border-radius:12px;padding:12px 16px 10px;background:var(--bg)}.mine>div{background:var(--mine);border-color:transparent}.say{border-left:2px solid var(--acc);padding-left:16px;margin-bottom:18px}.say p{font-size:1.2rem;font-weight:550;margin:2px 0 0}
 .col,.card{width:100%;max-width:760px;padding:8px 8px 24px}.sep{margin-top:26px}.rows{list-style:none;margin:0;padding:0}.rows li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.inrow{display:flex;gap:8px;margin-top:6px}.inrow input{margin:0}.out{margin-top:24px}
-.card{max-width:860px;overflow-wrap:anywhere}.sum{font-size:1.08rem;line-height:1.6}.card section{margin-top:18px}.card h2{margin-bottom:4px}.card ul{margin:0;padding-left:20px}.card li{margin-bottom:5px}.raw{white-space:pre-wrap}.detail{font-size:1rem;line-height:1.7}.detail>:first-child{margin-top:0}.detail h2,.detail h3,.detail h4{font-size:1.02rem;margin:24px 0 6px}.detail h2{font-size:1.18rem}.detail p,.detail ul,.detail ol{margin:0 0 14px}.detail ol{padding-left:22px}.detail code{background:var(--hover);border-radius:4px;padding:1px 5px}.tbl{white-space:pre;overflow-x:auto}
+.card{max-width:860px;overflow-wrap:anywhere}.sum{font-size:1.08rem;line-height:1.6}.card section{margin-top:18px}.card h2{margin-bottom:4px}.card ul{margin:0;padding-left:20px}.card li{margin-bottom:5px}.raw{white-space:pre-wrap}.file{display:flex;align-items:center;gap:8px;color:var(--dim);margin:-2px 0 18px;overflow-wrap:anywhere}.file a{margin-left:6px;flex:none}.file svg,.fname svg{flex:none}.fname{display:flex;align-items:center;gap:6px;font-size:.82rem;color:var(--dim);margin-bottom:3px;overflow-wrap:anywhere}.fname svg{width:15px;height:15px}
+.tbl{overflow-x:auto;margin:0 0 18px;border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:.94rem;line-height:1.5}th,td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--line);overflow-wrap:break-word;min-width:72px}th{background:var(--side);font-weight:620}tbody tr:last-child td{border-bottom:0}td+td,th+th{border-left:1px solid var(--line)}.r{text-align:right;font-variant-numeric:tabular-nums}.c{text-align:center}
+hr{border:0;border-top:1px solid var(--line);margin:26px 0}blockquote{margin:0 0 14px;padding:2px 0 2px 16px;border-left:3px solid var(--line);color:var(--dim)}
+.long{display:grid;grid-template-columns:minmax(0,860px) minmax(170px,1fr);gap:32px;align-items:start;scroll-behavior:smooth}.toc{position:sticky;top:8px;max-height:calc(100dvh - 96px);overflow-y:auto;font-size:.88rem;padding:4px 0}.toc h2{font-size:.88rem;margin-bottom:6px}.toc a{display:block;color:var(--dim);text-decoration:none;padding:4px 0;line-height:1.4}.toc a:hover{color:var(--ink)}.toc .sub{padding-left:14px}
+#files{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:12px 12px 2px}#files li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--side);border-radius:8px;padding:5px 4px 5px 12px;max-width:100%}#files li>*{flex:none}#files li>span{flex:0 1 auto;min-width:0}#files span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#files small{white-space:nowrap}#files button{min-height:32px;padding:0 9px;border:0;background:none;color:var(--dim);font-size:1.15rem}#files .bad{border-color:var(--warn);color:var(--warn)}
+.detail{font-size:1rem;line-height:1.7}.detail li>ul,.detail li>ol{margin:5px 0 0}.detail [id]{scroll-margin-top:12px}.detail>:first-child{margin-top:0}.detail h2,.detail h3,.detail h4{font-size:1.02rem;margin:24px 0 6px}.detail h2{font-size:1.3rem;margin-top:30px}.detail h3{font-size:1.1rem}.detail p,.detail ul,.detail ol{margin:0 0 14px}.detail ol{padding-left:22px}.detail code{background:var(--hover);border-radius:4px;padding:1px 5px}
 dl{margin:0}dl div{padding:7px 0;border-bottom:1px solid var(--line)}dd{margin:0;color:var(--dim);font:.84rem/1.6 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}.guess h2{color:var(--warn)}.note{color:var(--dim);margin-top:26px}.held-box{background:var(--warnbg);border-radius:12px;padding:20px 22px 6px;margin-bottom:26px}.held-box h1{font-size:1.3rem;color:var(--warn)}.held-box .quiet{border-color:currentColor}
 .gate main,.solo main{max-width:400px;margin:0 auto;padding:15vh 20px 48px}.solo main{max-width:560px;padding-top:7vh}.gate .brand,.solo .brand{margin-bottom:34px}.gate form{margin-top:22px}.token{border:1px solid var(--line);background:var(--side);border-radius:12px;padding:18px 20px 8px;margin:0 0 30px}.token code{background:var(--bg)}.solo .wide{margin-top:28px}.plain{list-style:none;padding:0;margin:0 0 20px}.plain li{padding:9px 0;border-bottom:1px solid var(--line)}
-@media(max-width:860px){#first{display:block}.demo{border:0;border-top:1px solid var(--line)}.steps{margin:0 auto}.first header{gap:16px;padding:0 18px;font-size:.9rem}}@media(max-width:760px){.app{display:block}.app>main,.side{height:100dvh}.on-list>main,.on-main>.side{display:none}.side{border:0;background:var(--bg)}.chat[aria-current]:not(:hover){background:none}.chat[aria-current] .av{background:var(--on)}.side footer a{min-height:46px}.back{display:grid}.bar{padding:0 14px}.scroll{padding:12px}#send{padding:0 10px 10px}.msgcard{max-width:90%}.col,.card{padding:4px 4px 24px}.tools .link{font-size:0;gap:0}.tools .link::after{content:"Perintah AI";font-size:.95rem;margin-left:6px}.tools .copied::after{content:"Tersalin"}button,.btn,.filebtn{min-height:44px}}
+@media(max-width:1180px){.long{display:flex;flex-direction:column;gap:0}.toc{position:static;order:-1;width:100%;max-width:860px;max-height:148px;border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:14px;flex:none}}@media(max-width:860px){#first{display:block}.demo{border:0;border-top:1px solid var(--line)}.steps{margin:0 auto}.first header{gap:16px;padding:0 18px;font-size:.9rem}}@media(max-width:760px){.app{display:block}.app>main,.side{height:100dvh}.on-list>main,.on-main>.side{display:none}.side{border:0;background:var(--bg)}.chat[aria-current]:not(:hover){background:none}.chat[aria-current] .av{background:var(--on)}.side footer a{min-height:46px}.back{display:grid}.bar{padding:0 14px}.scroll{padding:12px}#send{padding:0 10px 10px}.msgcard{max-width:90%}.col,.card{padding:4px 4px 24px}.tools .link{font-size:0;gap:0}.tools .link::after{content:"Perintah AI";font-size:.95rem;margin-left:6px}.tools .copied::after{content:"Tersalin"}button,.btn,.filebtn{min-height:44px}}
 `;
 
 export const JS = `(() => {
@@ -81,16 +86,54 @@ export const JS = `(() => {
       count.classList.toggle("over-limit", n > max);
       count.textContent = note || (n ? n.toLocaleString("id-ID") + (n > max ? " dari maks " + max.toLocaleString("id-ID") : "") + " karakter" : "");
     };
-    const load = async (file) => {
-      if (!file) return;
-      if (!/\\.(md|markdown|txt)$/i.test(file.name) && !file.type.startsWith("text/")) return show("Hanya file teks atau .md");
-      if (file.size > max * 4) return show("File terlalu besar");
-      text.value = await file.text();
-      show();
-      count.textContent = file.name + " · " + count.textContent;
+    // File tampil sebagai lampiran, bukan ditumpahkan ke kotak teks.
+    const list = $("files");
+    const picked = [];
+    const draw = () => {
+      list.hidden = !picked.length;
+      text.required = !picked.length;
+      list.replaceChildren(
+        ...picked.map((f, i) => {
+          const li = document.createElement("li");
+          const name = document.createElement("span");
+          const size = document.createElement("small");
+          const del = document.createElement("button");
+          name.textContent = f.name;
+          size.textContent = f.text.length > max ? "terlalu panjang" : f.text.length.toLocaleString("id-ID") + " karakter";
+          if (f.text.length > max) li.className = "bad";
+          del.type = "button";
+          del.textContent = "×";
+          del.setAttribute("aria-label", "Hapus " + f.name);
+          del.onclick = () => {
+            picked.splice(i, 1);
+            draw();
+          };
+          li.append(name, size, del);
+          for (const [k, v] of [["fname", f.name], ["ftext", f.text]]) {
+            const input = document.createElement("textarea");
+            input.name = k;
+            input.value = v;
+            input.hidden = true;
+            li.append(input);
+          }
+          return li;
+        })
+      );
+    };
+    const load = async (files) => {
+      let note = "";
+      for (const file of files) {
+        if (!/\\.(md|markdown|txt)$/i.test(file.name)) note = "Hanya file .md atau .txt";
+        else if (picked.length >= 10) note = "Maksimal 10 file";
+        else if (file.size > max * 4) note = file.name + " terlalu besar";
+        else if (!picked.some((f) => f.name === file.name)) picked.push({ name: file.name, text: await file.text() });
+      }
+      draw();
+      show(note);
+      $("file").value = "";
     };
     document.querySelector(".filebtn").hidden = false;
-    $("file").addEventListener("change", (e) => load(e.target.files[0]));
+    $("file").addEventListener("change", (e) => load([...e.target.files]));
     text.addEventListener("input", () => show());
     drop.addEventListener("dragover", (e) => {
       e.preventDefault();
@@ -101,7 +144,7 @@ export const JS = `(() => {
       drop.classList.remove("over");
       if (!e.dataTransfer.files.length) return;
       e.preventDefault();
-      load(e.dataTransfer.files[0]);
+      load([...e.dataTransfer.files]);
     });
     text.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("send").requestSubmit();

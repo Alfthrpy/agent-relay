@@ -17,7 +17,7 @@ export const LIMITS = {
   question: 1000,
   source: 300,
   body: 256 * 1024,
-  form: 400 * 1024,
+  form: 2 * 1024 * 1024, // beberapa file .md sekaligus
   pendingOut: 20,
   links: 100,
   signupPerHour: 10,

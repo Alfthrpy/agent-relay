@@ -470,14 +470,16 @@ async function sendFile(cfg, to, file) {
   if (!to || !file) throw new Error(`Pakai: ${CMD} send <nama> <file.md>`);
   const text = fs.readFileSync(file, "utf8").trim();
   if (!text) throw new Error("File kosong.");
-  const plain = text.split("\n").map((l) => l.replace(/^[\s#>*_-]+/, "").replace(/[*_`]+/g, "").replace(/\s+/g, " ").trim()).filter((l) => /[\p{L}\p{N}]/u.test(l));
   const short = (v, max) => (v.length > max ? v.slice(0, max - 1).trimEnd() + "…" : v);
-  const title = short(plain[0] || path.basename(file), 120);
-  const summary = short(plain.slice(1).join(" ") || title, 280);
+  const plain = (l) => l.replace(/^[\s#>*+-]+/, "").replace(/[*`]+/g, "").replace(/\s+/g, " ").trim();
+  // Sama dengan excerpt() di server: tabel dan judul bagian tidak ikut ke ringkasan.
+  const lines = text.split("\n").filter((l) => !/^\s*(\||```|~~~|-{3,}\s*$)/.test(l) && /[\p{L}\p{N}]/u.test(l));
+  const title = short(plain(lines[0] || path.basename(file)), 120);
+  const summary = short(lines.slice(1).filter((l) => !/^#{1,6}\s/.test(l)).slice(0, 6).map(plain).join(" ") || title, 280);
   const res = await fetch(cfg.url, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${cfg.token}` },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "handoff_post", arguments: { to, title, summary, detail: text } } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "handoff_post", arguments: { to, title, summary, detail: text, files: [{ path: path.basename(file) }] } } }),
   });
   const data = await res.json().catch(() => ({}));
   const reply = data.result?.content?.[0]?.text || data.error?.message || `Server membalas ${res.status}`;

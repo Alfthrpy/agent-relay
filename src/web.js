@@ -6,9 +6,8 @@ import * as acc from "./accounts.js";
 import { cardForAi, listCards, listSent, listThread, loadCard, markRead, releaseCard, runTool } from "./tools.js";
 import { clean, oneLine } from "./safety.js";
 import { CSS, JS } from "./assets.js";
+import { esc, excerpt, markdown } from "./markdown.js";
 import FONT from "./inter.woff2";
-
-const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const SEC = {
   "x-content-type-options": "nosniff",
@@ -200,11 +199,7 @@ function freeText(text) {
   const body = clean(text).trim();
   if (!body) throw new ToolError("Tempel teks atau pilih file dulu.");
   if (body.length > LIMITS.detail) throw new ToolError(`Terlalu panjang: ${body.length.toLocaleString("id-ID")} karakter, maksimal ${LIMITS.detail.toLocaleString("id-ID")}. Bagi jadi beberapa kiriman.`);
-  const plain = (l) => oneLine(l.replace(/^[\s#>*_-]+/, "").replace(/[*_`]+/g, ""));
-  const lines = body.split("\n").map(plain).filter((l) => /[\p{L}\p{N}]/u.test(l));
-  const short = (v, max) => (v.length > max ? v.slice(0, max - 1).trimEnd() + "…" : v);
-  const title = short(lines[0] || "Tanpa judul", LIMITS.title);
-  return { title, summary: short(lines.slice(1).join(" ") || title, 280), detail: body };
+  return { ...excerpt(body, oneLine), detail: body };
 }
 
 // Balasan AI berformat template diurai jadi bagian-bagian kartu. Selain itu diperlakukan sebagai teks biasa.
@@ -243,14 +238,15 @@ function bubble(c, me) {
   const fresh = !mine && !c.is_read ? '<span class="fresh">Baru</span>' : "";
   const foot = `<span class="meta">${fresh}${KIND[c.kind] ? `<span>${KIND[c.kind]}</span>` : ""}${c.project ? `<span>${esc(c.project)}</span>` : ""}<time datetime="${esc(c.created_at)}">${ago(c.created_at)}</time>${state}</span>`;
   if (c.quarantined) return `<li class="msgcard hold"><a href="/app/card?id=${c.id}"><strong>${HELD}</strong><span class="snip">Isinya mencurigakan, jadi AI-mu belum bisa membacanya.</span>${foot}</a></li>`;
+  const file = docName(c) ? `<span class="fname">${I.file}${esc(docName(c))}</span>` : "";
   const snip = oneLine(c.summary) === oneLine(c.title) ? "" : `<span class="snip">${esc(oneLine(c.summary))}</span>`;
-  return `<li class="msgcard${mine ? " mine" : ""}"><a href="/app/card?id=${c.id}"><strong>${esc(oneLine(c.title))}</strong>${snip}${foot}</a></li>`;
+  return `<li class="msgcard${mine ? " mine" : ""}"><a href="/app/card?id=${c.id}">${file}<strong>${esc(oneLine(c.title))}</strong>${snip}${foot}</a></li>`;
 }
 
 const composer = (to, { values = {}, error } = {}) => `<form method="post" action="/app/send" id="send"><input type="hidden" name="to" value="${esc(to)}">${values.project ? `<input type="hidden" name="project" value="${esc(values.project)}">` : ""}
 ${notes(error)}${values.reply ? `<p class="replying"><input type="hidden" name="reply" value="${esc(values.reply.id)}">Membalas <strong>${esc(oneLine(values.reply.title))}</strong><a href="${threadUrl(to)}">Batal</a></p>` : ""}
-<div class="box"><textarea id="text" name="text" rows="2" required aria-label="Konteks untuk ${to === "*" ? "semua teman" : esc(to)}" placeholder="Tempel konteks, atau seret file .md ke sini">${esc(values.text)}</textarea>
-<div class="tools"><label class="filebtn" hidden>${I.file}File .md<input type="file" id="file" accept=".md,.markdown,.txt,text/plain,text/markdown"></label><button type="button" class="link" data-copy="tpl" title="Tempel perintah ini ke Gemini atau AI lain, lalu tempel jawabannya di sini">${I.copy}Salin perintah rangkum untuk AI</button><span id="count" aria-live="polite" data-max="${LIMITS.detail}"></span><button class="go">Kirim</button></div></div><pre id="tpl" hidden>${esc(TEMPLATE)}</pre></form>`;
+<div class="box"><ul id="files" hidden></ul><textarea id="text" name="text" rows="2" required aria-label="Konteks untuk ${to === "*" ? "semua teman" : esc(to)}" placeholder="Tempel konteks, atau seret file .md ke sini">${esc(values.text)}</textarea>
+<div class="tools"><label class="filebtn" hidden>${I.file}File .md<input type="file" id="file" multiple accept=".md,.markdown,.txt,text/plain,text/markdown"></label><button type="button" class="link" data-copy="tpl" title="Tempel perintah ini ke Gemini atau AI lain, lalu tempel jawabannya di sini">${I.copy}Salin perintah rangkum untuk AI</button><span id="count" aria-live="polite" data-max="${LIMITS.detail}"></span><button class="go">Kirim</button></div></div><pre id="tpl" hidden>${esc(TEMPLATE)}</pre></form>`;
 
 async function threadPage(env, me, to, { focus = "main", sent, values, error, data } = {}) {
   data ??= await chats(env, me);
@@ -297,69 +293,23 @@ function start(env, me, data, { invite, error } = {}) {
   );
 }
 
-// Markdown dasar untuk dibaca manusia. Teks di-escape lebih dulu, lalu hanya tag tetap tanpa atribut yang ditambahkan.
-// Tautan, gambar, dan HTML sengaja tetap jadi teks biasa supaya alamat aslinya selalu terlihat.
-export function markdown(src) {
-  const inline = (t) =>
-    esc(t)
-      .split(/(`[^`]+`)/)
-      .map((p) => (/^`[^`]+`$/.test(p) ? `<code>${p.slice(1, -1)}</code>` : p.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")))
-      .join("");
-  const out = [];
-  let para = [];
-  let list = null;
-  let fence = null;
-  const flush = () => {
-    if (para.length) out.push(`<p>${para.join("<br>")}</p>`);
-    if (list) out.push(`<${list.tag}${list.tag === "ol" ? ` start="${list.start}"` : ""}>${list.items.map((i) => `<li>${i}</li>`).join("")}</${list.tag}>`);
-    para = [];
-    list = null;
-  };
-  for (const line of src.split("\n")) {
-    if (/^\s*```/.test(line)) {
-      if (fence) {
-        out.push(`<pre>${esc(fence.join("\n"))}</pre>`);
-        fence = null;
-      } else {
-        flush();
-        fence = [];
-      }
-      continue;
-    }
-    if (fence) {
-      fence.push(line);
-      continue;
-    }
-    const head = /^(#{1,6})\s+(.+)$/.exec(line);
-    const item = /^\s*(?:[-*+]|(\d{1,6})[.)])\s+(.+)$/.exec(line);
-    if (head) {
-      flush();
-      const n = Math.min(head[1].length + 1, 4);
-      out.push(`<h${n}>${inline(head[2])}</h${n}>`);
-    } else if (item) {
-      const tag = item[1] ? "ol" : "ul";
-      if (para.length || (list && list.tag !== tag)) flush();
-      list ??= { tag, start: Number(item[1] || 1), items: [] };
-      list.items.push(inline(item[2]));
-    } else if (/^\s*\|.*\|\s*$/.test(line)) {
-      // Tabel dibiarkan sejajar seperti aslinya.
-      flush();
-      const last = out.at(-1);
-      if (last?.startsWith('<pre class="tbl">')) out[out.length - 1] = last.replace("</pre>", () => `\n${esc(line)}</pre>`);
-      else out.push(`<pre class="tbl">${esc(line)}</pre>`);
-    } else if (!line.trim()) flush();
-    else if (list && /^\s{2,}/.test(line)) list.items[list.items.length - 1] += `<br>${inline(line.trim())}`;
-    else {
-      if (list) flush();
-      para.push(inline(line));
-    }
-  }
-  if (fence) out.push(`<pre>${esc(fence.join("\n"))}</pre>`);
-  flush();
-  return out.join("");
+// Tampilan kartu untuk manusia. Semua teks di-escape; kartu yang ditahan ditampilkan mentah.
+// Nama file untuk kiriman berupa satu dokumen utuh.
+const docName = (h) => {
+  const f = parseJson(h.files, []);
+  return f.length === 1 && !f[0].note && /\.(md|markdown|txt)$/i.test(f[0].path) ? oneLine(f[0].path) : "";
+};
+
+// Daftar isi untuk dokumen panjang: bab utama saja kalau babnya sudah banyak.
+function toc(heads) {
+  if (heads.length < 4) return "";
+  const all = heads.map((h, i) => ({ ...h, id: i + 1 }));
+  const top = Math.min(...all.map((h) => h.level));
+  const main = all.filter((h) => h.level === top);
+  const use = main.length >= 4 ? main : all.filter((h) => h.level <= top + 1);
+  return `<nav class="toc" aria-label="Daftar isi"><h2>Daftar isi</h2>${use.map((h) => `<a href="#s${h.id}"${h.level > top ? ' class="sub"' : ""}>${esc(h.text)}</a>`).join("")}</nav>`;
 }
 
-// Tampilan kartu untuk manusia. Semua teks di-escape; kartu yang ditahan ditampilkan mentah.
 function cardBody(h, raw = false) {
   const list = (label, s, cls = "") => {
     const a = parseJson(s, []);
@@ -369,17 +319,18 @@ function cardBody(h, raw = false) {
   const files = parseJson(h.files, []);
   const refs = Object.entries(parseJson(h.refs, {}));
   // Untuk teks bebas, ringkasan hanya kutipan dari isi, jadi cukup tampilkan isinya.
-  const quoted = h.detail && !h.facts && h.via === "web";
-  // Judul yang diambil dari baris pertama tidak perlu ditampilkan dua kali.
   const text = clean(h.detail || "");
-  const first = /^#{1,6}\s+(.+)\n?/.exec(text);
-  const body = first && oneLine(first[1].replace(/[*_`]+/g, "")) === oneLine(h.title) ? text.slice(first[0].length) : text;
-  return `${quoted ? "" : `<p class="sum">${esc(oneLine(h.summary))}</p>`}
+  const quoted = text && !h.facts && excerpt(text, oneLine).summary === h.summary;
+  // Judul yang diambil dari baris pertama tidak perlu ditampilkan dua kali.
+  const first = /^\s*#{1,6}\s+(.+)\n?/.exec(text);
+  const md = raw || !text ? null : markdown(first && excerpt(text, oneLine).title === h.title ? text.slice(first[0].length) : text);
+  const html = `${quoted ? "" : `<p class="sum">${esc(oneLine(h.summary))}</p>`}
 ${facts.length ? `<section class="facts"><h2>Fakta</h2><dl>${facts.map((f) => `<div><dt>${esc(oneLine(f.claim))}</dt><dd>${esc(oneLine(f.source))}</dd></div>`).join("")}</dl></section>` : ""}
 ${list("Dugaan, belum dicek", h.assumptions, "guess")}${list("Keputusan", h.decisions)}${list("Pertanyaan", h.open_questions)}${list("Saran langkah berikut", h.next_steps)}
-${files.length ? `<section><h2>File</h2><ul>${files.map((f) => `<li><code>${esc(oneLine(f.path))}</code>${f.note ? ` ${esc(oneLine(f.note))}` : ""}</li>`).join("")}</ul></section>` : ""}
+${files.length && !docName(h) ? `<section><h2>File</h2><ul>${files.map((f) => `<li><code>${esc(oneLine(f.path))}</code>${f.note ? ` ${esc(oneLine(f.note))}` : ""}</li>`).join("")}</ul></section>` : ""}
 ${refs.length ? `<section><h2>Git</h2><ul>${refs.map(([k, v]) => `<li>${esc(k)}: <code>${esc(oneLine(v))}</code></li>`).join("")}</ul></section>` : ""}
-${h.detail ? `<section>${quoted ? "" : "<h2>Detail</h2>"}${raw ? `<div class="raw">${esc(clean(h.detail))}</div>` : `<div class="detail">${markdown(body)}</div>`}</section>` : ""}`;
+${h.detail ? `<section>${quoted ? "" : "<h2>Detail</h2>"}${raw ? `<div class="raw">${esc(text)}</div>` : `<div class="detail">${md.html}</div>`}</section>` : ""}`;
+  return { html, heads: md?.heads || [] };
 }
 
 async function cardPage(env, me, id) {
@@ -397,14 +348,28 @@ async function cardPage(env, me, id) {
       current: to,
       main: `${head("")}<div class="scroll"><article class="card"><div class="held-box"><h1>Kiriman ini ditahan</h1><p><strong>Alasannya: ${esc(h.flags)}.</strong> Isi seperti ini bisa dipakai untuk mengelabui AI, jadi AI-mu belum bisa membacanya. Baca dulu, dan kalau ragu tanya ${name} langsung.</p>
 <form method="post" action="/app/card" class="btns"><input type="hidden" name="id" value="${h.id}"><button name="do" value="read">Tetap tahan</button><button name="do" value="release" class="quiet">Aman, izinkan AI membaca</button></form></div>
-<h2 class="t">${esc(oneLine(h.title))}</h2>${cardBody(h, true)}</article></div>`,
+<h2 class="t">${esc(oneLine(h.title))}</h2>${cardBody(h, true).html}</article></div>`,
     });
   }
+  const body = cardBody(h);
+  const contents = toc(body.heads);
+  const file = docName(h);
   const verify = !mine && h.kind !== "question" && !h.facts ? `<p class="note">Pengirim tidak mencantumkan sumber. Cek hal penting sebelum dipakai.</p>` : "";
   return app(me, oneLine(h.title), {
     data,
     current: to,
-    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}Salin untuk AI</button>${mine ? "" : `<a class="btn" href="/app/send?reply=${h.id}">Balas</a>`}`)}<div class="scroll"><article class="card"><h1>${esc(oneLine(h.title))}</h1>${cardBody(h)}${verify}</article></div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
+    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}Salin untuk AI</button>${mine ? "" : `<a class="btn" href="/app/send?reply=${h.id}">Balas</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card"><h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${body.html}${verify}</article>${contents}</div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
+  });
+}
+
+// Unduh dokumen asli. Kartu yang ditahan tidak bisa diunduh.
+async function filePage(env, me, id) {
+  const h = Number.isSafeInteger(id) && id > 0 ? await loadCard(env, me, id) : null;
+  if (!h || h.quarantined || !h.detail || !docName(h)) throw new HttpError(404, "File tidak ditemukan.");
+  if (h.from_owner !== me) await markRead(env, me, h.id);
+  const name = docName(h).split(/[\\/]/).pop();
+  return new Response(clean(h.detail), {
+    headers: { ...SEC, "content-type": "text/markdown; charset=utf-8", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`, "cache-control": "no-store" },
   });
 }
 
@@ -556,10 +521,29 @@ async function post(request, env, ctx, path, auth) {
     try {
       if (values.to !== "*" && !NAME_RE.test(values.to)) throw new ToolError("Pilih dulu mau dikirim ke siapa.");
       if (values.project && !SLUG.test(values.project)) throw new ToolError("Nama project hanya huruf kecil, angka, titik, - atau _.");
-      const args = { ...parsePaste(values.text), ...(values.to === "*" ? {} : { to: values.to }), ...(values.project ? { project: values.project } : {}), ...(reply ? { reply_to: reply } : {}) };
-      const r = await runTool(env, { ...auth, defer: (p) => ctx.waitUntil(p) }, "handoff_post", args);
-      if (r.isError) throw new ToolError(r.text);
-      return redirect(`/app/sent?id=${r.text.match(/#(\d+)/)[1]}`);
+      const names = f.getAll("fname");
+      const bodies = f.getAll("ftext");
+      if (names.length !== bodies.length || names.length > LIMITS.items) throw new ToolError(`Maksimal ${LIMITS.items} file sekali kirim.`);
+      const base = { ...(values.to === "*" ? {} : { to: values.to }), ...(values.project ? { project: values.project } : {}), ...(reply ? { reply_to: reply } : {}) };
+      // Periksa semua dulu, supaya tidak terkirim separuh karena satu file bermasalah.
+      const docs = names.map((name, i) => {
+        const path = oneLine(name).slice(0, 200);
+        try {
+          return { ...freeText(bodies[i]), files: [{ path }] };
+        } catch (e) {
+          throw new ToolError(`${path}: ${e.message}`);
+        }
+      });
+      if (values.text.trim() || !docs.length) docs.unshift(parsePaste(values.text));
+      let last;
+      let sent = 0;
+      for (const d of docs) {
+        const r = await runTool(env, { ...auth, defer: (p) => ctx.waitUntil(p) }, "handoff_post", { ...d, ...base });
+        if (r.isError) throw new ToolError(`${d.files ? `${d.files[0].path}: ` : ""}${r.text}${sent ? ` ${sent} kiriman sebelumnya sudah terkirim.` : ""}`);
+        last = r.text.match(/#(\d+)/)[1];
+        sent++;
+      }
+      return redirect(`/app/sent?id=${last}`);
     } catch (e) {
       if (!(e instanceof ToolError)) throw e;
       const h = reply ? await loadCard(env, me, reply) : null;
@@ -670,6 +654,7 @@ export async function handleWeb(request, env, ctx) {
       if (isPost) return await post(request, env, ctx, path, auth);
       if (path === "/app") return await homePage(env, auth.owner, url.searchParams);
       if (path === "/app/card") return await cardPage(env, auth.owner, Number(url.searchParams.get("id")));
+      if (path === "/app/file") return await filePage(env, auth.owner, Number(url.searchParams.get("id")));
       if (path === "/app/sent") return await sentPage(env, auth.owner, Number(url.searchParams.get("id")));
       if (path === "/app/send") return await sendFor(env, auth.owner, url.searchParams);
       if (path === "/app/people") return await peoplePage(env, auth.owner);
