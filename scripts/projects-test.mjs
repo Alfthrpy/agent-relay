@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getPlatformProxy, unstable_readConfig } from "wrangler";
 import * as projects from "../src/projects.js";
+import { markSeen } from "../src/tools.js";
 
 const base = process.env.RELAY_URL;
 const HOST = process.env.RELAY_HOST_TOKEN;
@@ -234,6 +235,15 @@ ok("percakapan project: terbaru dulu, tanpa kartu pribadi", t[0].id > t.at(-1).i
 ok("jumlah pembaca dan tanda dibaca semua", card.read_count === 2 && card.is_read === 1 && t.find((c) => c.id === held).is_read === 0, card);
 t = await projects.listProjectThread(env, cn, G);
 ok("tanda dibaca dan karantina dihitung per pembaca", t.find((c) => c.id === held).quarantined === 1 && t.find((c) => c.id === g1).is_read === 1);
+const last = t[0].id;
+await markSeen(env, cn, `p:${G}`, last);
+await markSeen(env, dn, `p:${G}`, last);
+await markSeen(env, bn, an, last);
+t = (await projects.listProjectThread(env, bn, G)).find((c) => c.id === last);
+ok("dilihat di percakapan dihitung untuk anggota saja", t.from_owner === bn && t.read_count === 1 && t.is_read === 0, t);
+ok("dilihat bukan berarti dibuka di catatan audit", !(await projects.cardReaders(env, bn, last)).length);
+await markSeen(env, an, `p:${G}`, last);
+ok("semua sudah melihat", (await projects.listProjectThread(env, bn, G)).find((c) => c.id === last).is_read === 1 && (await projects.listProjectThread(env, cn, G)).find((c) => c.id === last).is_read === 1);
 const readers = await projects.cardReaders(env, bn, g1);
 ok("daftar pembaca berisi waktu", readers.map((q) => q.name).join() === [bn, cn].join() && readers.every((q) => /Z$/.test(q.read_at)), readers);
 ok("daftar pembaca kosong untuk orang luar dan kartu pribadi", !(await projects.cardReaders(env, en, g1)).length && !(await projects.cardReaders(env, an, priv)).length);

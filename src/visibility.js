@@ -18,9 +18,11 @@ export const QUARANTINED = quarantined("h");
 export const UNREAD = `(NOT EXISTS (SELECT 1 FROM reads ur WHERE ur.handoff_id = h.id AND ur.reader = ?1)
   AND (h.project_id IS NULL OR EXISTS (SELECT 1 FROM project_members um WHERE um.project_id = h.project_id AND um.name = ?1 AND um.joined_at <= h.created_at)))`;
 
-// Semua anggota project selain pengirim sudah membuka.
+// Dilihat di percakapan web, tanpa dibuka. Hanya untuk centang; audit tetap memakai reads.
+export const seenBy = (name) => `EXISTS (SELECT 1 FROM seen sn WHERE sn.name = ${name} AND sn.chat = 'p:' || h.project_id AND sn.last_id >= h.id)`;
+// Semua anggota project selain pengirim sudah membuka atau melihat.
 const OTHERS = "FROM project_members om WHERE om.project_id = h.project_id AND om.name <> h.from_owner";
-const OPENED = "EXISTS (SELECT 1 FROM reads orr WHERE orr.handoff_id = h.id AND orr.reader = om.name)";
+const OPENED = `(EXISTS (SELECT 1 FROM reads orr WHERE orr.handoff_id = h.id AND orr.reader = om.name) OR ${seenBy("om.name")})`;
 export const READ_COUNT = `(SELECT count(*) ${OTHERS} AND ${OPENED})`;
 export const ALL_READ = `(EXISTS (SELECT 1 ${OTHERS}) AND NOT EXISTS (SELECT 1 ${OTHERS} AND NOT ${OPENED}))`;
 

@@ -4,7 +4,7 @@
 import { signal } from "./signal.js";
 import { HttpError, LIMITS, NAME_RE, SLUG, ToolError, ago, nowIso, parseJson, placeholders } from "./lib.js";
 import { assertNoSecrets, clean, envelope, oneLine, scan } from "./safety.js";
-import { ALL_READ, ANSWER, CLOSED, OPEN_QUESTION, QUARANTINED, READ_COUNT } from "./visibility.js";
+import { ALL_READ, ANSWER, CLOSED, OPEN_QUESTION, QUARANTINED, READ_COUNT, seenBy } from "./visibility.js";
 
 const PAGE = 30;
 const EXPORT_MAX = 2_000_000; // karakter
@@ -301,7 +301,7 @@ export async function listProjectThread(env, me, id, limit = 50) {
   const { results } = await env.DB.prepare(
     `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.project_id, h.title, h.summary, h.created_at, h.flags, h.files, ${QUARANTINED} AS quarantined,
             ${READ_COUNT} AS read_count,
-            CASE WHEN h.from_owner = ?1 THEN ${ALL_READ} ELSE EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = ?1) END AS is_read
+            CASE WHEN h.from_owner = ?1 THEN ${ALL_READ} ELSE (EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = ?1) OR ${seenBy("?1")}) END AS is_read
      FROM handoffs h WHERE h.project_id = ?2 ORDER BY h.id DESC LIMIT ?3`
   )
     .bind(me, p.id, limit)

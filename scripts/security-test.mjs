@@ -228,6 +228,14 @@ ok("penerima diberi tahu langsung, tanpa isi", lb.open && (await until(() => lb.
 ok("orang lain tidak diberi tahu", lc.open && !lc.got.length, lc.got);
 lb.ws.send("ping");
 ok("ping dijawab", await until(() => lb.got.includes("pong")));
+// --- sudah dilihat ---
+const seenId = (await tool(A, "handoff_post", { to: bn, title: "Lihat saja", summary: "x" })).text.match(/#(\d+)/)[1];
+const badge = async () => /belum dibaca/.test((await web("/app?t=" + an, { cookie: sb.cookie })).text);
+ok("angka belum dibaca muncul", await badge());
+ok("orang lain tidak bisa menandai percakapan kita", (await web("/app/seen", { cookie: sb.cookie, form: { u: "/app?t=" + an, id: seenId }, origin: "https://evil.test" })).status === 403);
+ok("dilihat -> 204", (await web("/app/seen", { cookie: sb.cookie, form: { u: "/app?t=" + an, id: seenId } })).status === 204);
+ok("angka hilang setelah dilihat", !(await badge()));
+ok("inbox AI tetap utuh", /Lihat saja/.test((await tool(B, "handoff_inbox")).text));
 lb.ws.close();
 lc.ws.close();
 r = await tool(A, "handoff_post", { to: bn, title: "Balas aku", summary: "ya" });

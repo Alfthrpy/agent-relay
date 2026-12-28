@@ -33,7 +33,7 @@ summary{cursor:pointer;font-weight:550}.help{color:var(--dim);margin:20px 0}.hel
 .more summary{list-style:none;color:var(--dim);font-weight:450;padding:8px;font-size:.9rem}.more summary:hover{color:var(--ink)}.more summary::-webkit-details-marker{display:none}.more[open] summary{display:none}
 .scroll{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column}
 .thread{list-style:none;margin:0;padding:0;width:100%;display:flex;flex-direction:column;gap:8px}.thread:has(.hello){flex:1}.msgcard{align-self:flex-start;max-width:min(640px,80%)}.msgcard a{display:block;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:12px 16px 10px;background:var(--bg)}.msgcard a:hover{border-color:#a9b1ad}.mine{align-self:flex-end}.mine a{background:var(--mine);border-color:transparent}.msgcard strong{font-weight:620;overflow-wrap:anywhere}
-.snip{color:var(--dim);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-top:2px}.mine .snip{color:inherit;opacity:.8}.meta{display:flex;justify-content:flex-end;align-items:center;gap:5px;font-size:.78rem;line-height:1;color:var(--dim);margin-top:5px}.tick{display:inline-flex}.fresh{width:8px;height:8px;border-radius:50%;background:var(--acc)}.tick svg{width:17px;height:17px;stroke-width:2.2}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.fresh,.seen{color:var(--acc)}.held,.hold strong{color:var(--warn)}.hold a{background:var(--warnbg);border-color:transparent}
+.snip{color:var(--dim);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-top:2px}.mine .snip{color:inherit;opacity:.8}.meta{display:flex;justify-content:flex-end;align-items:center;gap:5px;font-size:.78rem;line-height:1;color:var(--dim);margin-top:5px}.tick{display:inline-flex}.fresh{width:8px;height:8px;border-radius:50%;background:var(--acc)}.tick svg{width:17px;height:17px;stroke-width:2.2}.wait{opacity:.6}.busy body::before{content:"";position:fixed;inset:0 0 auto;height:2px;background:var(--acc);z-index:9;animation:go 1.2s ease-in-out infinite}@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(100%)}}#text{resize:none;overflow-y:auto}main:focus{outline:0}.sr,.done.sr{position:absolute;left:0;margin:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.fresh,.seen{color:var(--acc)}.held,.hold strong{color:var(--warn)}.hold a{background:var(--warnbg);border-color:transparent}
 .hello{margin:auto;max-width:44ch;text-align:center;color:var(--dim)}.hello strong{display:block;color:var(--ink);font-size:1.15rem;font-weight:620;margin-bottom:6px}.done{width:100%;margin:8px 0 0;text-align:right;font-size:.9rem;color:var(--acc);font-weight:550}.done.warn{color:var(--warn)}
 #send{flex:none;padding:0 16px 16px;width:100%}.box{border:1px solid #a9b1ad;border-radius:12px;background:var(--bg)}.box:focus-within{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}.over .box{border-color:var(--acc);background:var(--mine)}.box textarea{border:0;background:none;margin:0;padding:13px 16px 4px;resize:none;field-sizing:content;min-height:62px;max-height:38vh}.box textarea:focus{outline:0}
 .tools{display:flex;align-items:center;gap:2px;padding:4px 8px 8px}.filebtn{display:inline-flex;align-items:center;gap:7px;min-height:38px;margin:0;padding:6px 10px;border-radius:8px;position:relative;cursor:pointer;white-space:nowrap}.filebtn:hover{background:var(--hover)}.filebtn input{position:absolute;inset:0;margin:0;padding:0;opacity:0;cursor:pointer}.filebtn:focus-within{outline:2px solid var(--acc)}#count{margin-left:auto;padding:0 12px;color:var(--dim);font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#count.over-limit{color:var(--warn);font-weight:600}.go{background:var(--acc);border-color:var(--acc);color:var(--bg)}
@@ -56,106 +56,33 @@ dl{margin:0}dl div{padding:7px 0;border-bottom:1px solid var(--line)}dd{margin:0
 
 export const JS = `(() => {
   const $ = (id) => document.getElementById(id);
-  for (const b of document.querySelectorAll("[data-copy]")) {
-    b.addEventListener("click", async () => {
-      const el = $(b.dataset.copy);
-      const before = [...b.childNodes];
-      try {
-        await navigator.clipboard.writeText(el.textContent);
-        b.textContent = "Tersalin";
-        b.classList.add("copied");
-      } catch {
-        el.hidden = false;
-        getSelection().selectAllChildren(el);
-        b.textContent = "Tekan Ctrl+C";
-      }
-      setTimeout(() => {
-        b.replaceChildren(...before);
-        b.classList.remove("copied");
-      }, 1800);
-    });
-  }
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const drafts = new Map(); // teks yang belum terkirim, per percakapan
+  const scrolls = new Map(); // posisi baca, supaya kembali dari dokumen tidak kehilangan tempat
+  let picked = [];
 
-  const text = $("text");
-  if (text) {
-    const drop = document.querySelector("main");
-    const count = $("count");
-    const max = Number(count.dataset.max);
-    const show = (note) => {
-      const n = text.value.length;
-      count.classList.toggle("over-limit", n > max);
-      count.textContent = note || (n ? n.toLocaleString("id-ID") + (n > max ? " dari maks " + max.toLocaleString("id-ID") : "") + " karakter" : "");
-    };
-    // File tampil sebagai lampiran, bukan ditumpahkan ke kotak teks.
-    const list = $("files");
-    const picked = [];
-    const draw = () => {
-      list.hidden = !picked.length;
-      text.required = !picked.length;
-      list.replaceChildren(
-        ...picked.map((f, i) => {
-          const li = document.createElement("li");
-          const name = document.createElement("span");
-          const size = document.createElement("small");
-          const del = document.createElement("button");
-          name.textContent = f.name;
-          size.textContent = f.text.length > max ? "terlalu panjang" : f.text.length.toLocaleString("id-ID") + " karakter";
-          if (f.text.length > max) li.className = "bad";
-          del.type = "button";
-          del.textContent = "×";
-          del.setAttribute("aria-label", "Hapus " + f.name);
-          del.onclick = () => {
-            picked.splice(i, 1);
-            draw();
-          };
-          li.append(name, size, del);
-          for (const [k, v] of [["fname", f.name], ["ftext", f.text]]) {
-            const input = document.createElement("textarea");
-            input.name = k;
-            input.value = v;
-            input.hidden = true;
-            li.append(input);
-          }
-          return li;
-        })
-      );
-    };
-    const load = async (files) => {
-      let note = "";
-      for (const file of files) {
-        if (!/\\.(md|markdown|txt)$/i.test(file.name)) note = "Hanya file .md atau .txt";
-        else if (picked.length >= 10) note = "Maksimal 10 file";
-        else if (file.size > max * 4) note = file.name + " terlalu besar";
-        else if (!picked.some((f) => f.name === file.name)) picked.push({ name: file.name, text: await file.text() });
-      }
-      draw();
-      show(note);
-      $("file").value = "";
-    };
-    document.querySelector(".filebtn").hidden = false;
-    $("file").addEventListener("change", (e) => load([...e.target.files]));
-    text.addEventListener("input", () => show());
-    drop.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      drop.classList.add("over");
-    });
-    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-    drop.addEventListener("drop", (e) => {
-      drop.classList.remove("over");
-      if (!e.dataTransfer.files.length) return;
-      e.preventDefault();
-      load([...e.dataTransfer.files]);
-    });
-    text.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("send").requestSubmit();
-    });
-    // Cegah kiriman ganda saat koneksi lambat.
-    $("send").addEventListener("submit", () => setTimeout(() => ($("send").querySelector("button.go").disabled = true)));
-    addEventListener("pageshow", () => ($("send").querySelector("button.go").disabled = false));
-    show();
-  }
+  // ---------- salin ----------
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-copy]");
+    if (!b || b.classList.contains("copied")) return;
+    const el = $(b.dataset.copy);
+    const before = [...b.childNodes];
+    try {
+      await navigator.clipboard.writeText(el.textContent);
+      b.textContent = "Tersalin";
+      b.classList.add("copied");
+    } catch {
+      el.hidden = false;
+      getSelection().selectAllChildren(el);
+      b.textContent = "Tekan Ctrl+C";
+    }
+    await wait(1800);
+    b.replaceChildren(...before);
+    b.classList.remove("copied");
+  });
 
-  // Jam setempat: hari ini "14.05", kemarin "Kemarin", selebihnya tanggal.
+  // ---------- jam setempat ----------
+  // Hari ini "14.05", kemarin "Kemarin", selebihnya tanggal.
   const clock = (root) => {
     for (const t of root.querySelectorAll("time[datetime]")) {
       const d = new Date(t.dateTime);
@@ -168,56 +95,348 @@ export const JS = `(() => {
       t.title = d.toLocaleString("id-ID", { dateStyle: "full", timeStyle: "short" });
     }
   };
-  clock(document);
 
-  // Percakapan selalu mulai dari yang terbaru, dan kiriman baru muncul tanpa muat ulang.
-  const thread = $("thread");
-  const scroll = $("scroll");
-  const first = $("first");
-  if (thread) scroll.scrollTop = scroll.scrollHeight;
-  if (thread || first || $("people")) {
-    const here = thread ? "/app?t=" + encodeURIComponent(document.querySelector("#send [name=to]").value) : first ? "/app" : location.href;
-    const swap = (id, next) => {
-      const a = $(id);
-      const b = next.getElementById(id);
-      if (!a || !b || a.innerHTML === b.innerHTML) return;
-      // Fokus keyboard dikembalikan ke tautan yang sama. Tombol yang sedang dipakai jangan diganggu.
-      const at = a.contains(document.activeElement) ? document.activeElement : null;
-      const href = at && at.getAttribute("href");
-      if (at && !href) return;
-      a.replaceChildren(...b.childNodes);
-      if (href) [...a.querySelectorAll("a")].find((x) => x.getAttribute("href") === href)?.focus({ preventScroll: true });
-    };
-    let busy = false;
-    let again = false;
-    const refresh = async () => {
-      if (busy) return void (again = true);
-      busy = true;
-      try {
-        const res = await fetch(here, { redirect: "error" });
-        if (res.ok) {
-          const next = new DOMParser().parseFromString(await res.text(), "text/html");
-          clock(next);
-          if (first) {
-            const asks = (root) => root.querySelectorAll(".ask").length;
-            if (next.getElementById("thread") || asks(next) > asks(document)) location.href = "/app";
-          } else {
-            document.title = next.title;
-            const bottom = thread && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
-            swap("people", next);
-            if (thread) swap("thread", next);
-            if (bottom) scroll.scrollTop = scroll.scrollHeight;
-          }
-        }
-      } catch {}
-      busy = false;
-      if (again) {
-        again = false;
-        refresh();
+  // ---------- kotak kirim ----------
+  const max = () => Number($("count").dataset.max);
+  const show = (note) => {
+    const text = $("text");
+    const n = text.value.length;
+    $("count").classList.toggle("over-limit", n > max());
+    $("count").textContent = note || (n > max() * 0.8 ? n.toLocaleString("id-ID") + " dari maks " + max().toLocaleString("id-ID") : "");
+    // Kotak tumbuh mengikuti isi.
+    text.style.height = "auto";
+    text.style.height = Math.min(text.scrollHeight + 2, innerHeight * 0.4) + "px";
+  };
+  const drawFiles = () => {
+    const list = $("files");
+    list.hidden = !picked.length;
+    $("text").required = !picked.length;
+    list.replaceChildren(
+      ...picked.map((f, i) => {
+        const li = document.createElement("li");
+        const name = document.createElement("span");
+        const size = document.createElement("small");
+        const del = document.createElement("button");
+        name.textContent = f.name;
+        size.textContent = f.text.length > max() ? "terlalu panjang" : f.text.length.toLocaleString("id-ID") + " karakter";
+        if (f.text.length > max()) li.className = "bad";
+        del.type = "button";
+        del.textContent = "×";
+        del.setAttribute("aria-label", "Hapus " + f.name);
+        del.onclick = () => {
+          picked.splice(i, 1);
+          drawFiles();
+        };
+        li.append(name, size, del);
+        return li;
+      })
+    );
+  };
+  const load = async (files) => {
+    let note = "";
+    for (const file of files) {
+      if (!/\\.(md|markdown|txt)$/i.test(file.name)) note = "Hanya file .md atau .txt";
+      else if (picked.length >= 10) note = "Maksimal 10 file";
+      else if (file.size > max() * 4) note = file.name + " terlalu besar";
+      else if (!picked.some((f) => f.name === file.name)) picked.push({ name: file.name, text: await file.text() });
+    }
+    if (!$("text")) return;
+    drawFiles();
+    show(note);
+    $("file").value = "";
+    $("text").focus();
+  };
+  document.addEventListener("input", (e) => e.target.id === "text" && show());
+  document.addEventListener("change", (e) => e.target.id === "file" && load([...e.target.files]));
+  document.addEventListener("keydown", (e) => {
+    if (e.target.id === "text" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("send").requestSubmit();
+  });
+  const over = (on) => document.querySelector("main")?.classList.toggle("over", on);
+  document.addEventListener("dragover", (e) => {
+    if (!$("text") || !e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    over(true);
+  });
+  document.addEventListener("dragleave", (e) => e.relatedTarget || over(false));
+  document.addEventListener("drop", (e) => {
+    over(false);
+    if (!$("text") || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    load([...e.dataTransfer.files]);
+  });
+
+  // ---------- pindah halaman tanpa muat ulang ----------
+  const parse = (html) => new DOMParser().parseFromString(html, "text/html");
+  const script = (d) => d.querySelector("script[src]")?.getAttribute("src");
+  const soft = (d) => d.body.classList.contains("app") && document.body.classList.contains("app") && script(d) === script(document);
+  const threadKey = () => $("thread")?.dataset.url;
+  const remember = () => {
+    if ($("text") && threadKey()) drafts.set(threadKey(), $("text").value);
+    if ($("scroll")) scrolls.set(threadKey() || location.href, $("scroll").scrollTop);
+  };
+
+  // Siapkan isi halaman yang baru dipasang.
+  const ready = ({ keep = false } = {}) => {
+    clock(document);
+    if ($("text")) {
+      document.querySelector(".filebtn").hidden = false;
+      const draft = drafts.get(threadKey());
+      if (draft && !$("text").value) $("text").value = draft;
+      drawFiles();
+      show();
+    }
+    const at = keep && scrolls.get(threadKey() || location.href);
+    if ($("thread") && $("scroll")) $("scroll").scrollTop = at || $("scroll").scrollHeight;
+    look();
+    offer();
+  };
+  const mount = (d, opts) => {
+    document.title = d.title;
+    document.body.className = d.body.className;
+    document.body.replaceChildren(...d.body.childNodes);
+    ready(opts);
+  };
+
+  let turn = 0;
+  const bar = (on) => document.documentElement.classList.toggle("busy", on);
+  const visit = async (url, { push = true, form, keep } = {}) => {
+    const mine = ++turn;
+    const slow = setTimeout(() => bar(true), 180);
+    remember();
+    try {
+      const res = await fetch(url, form ? { method: "POST", body: form } : {});
+      const d = parse(await res.text());
+      if (mine !== turn) return;
+      if (!soft(d)) {
+        // Halaman lain (login, kunci baru, versi baru): GET dibuka biasa, hasil POST dipasang apa adanya.
+        if (!form || res.redirected) return void (location.href = res.redirected ? res.url : url);
+        document.title = d.title;
+        document.body.className = d.body.className;
+        document.body.replaceChildren(...d.body.childNodes);
+        return void ready();
+      }
+      // Teman lain, lampiran lain: file yang belum terkirim jangan ikut pindah.
+      if (d.getElementById("thread")?.dataset.url !== threadKey()) picked = [];
+      const to = form && !res.redirected ? location.href : res.url;
+      if (push && to !== location.href) history.pushState(null, "", to);
+      mount(d, { keep });
+      document.querySelector("main h1")?.closest("main").setAttribute("tabindex", "-1");
+    } catch {
+      if (mine === turn && form) alert("Koneksi terputus. Coba lagi.");
+      else if (mine === turn) location.href = url;
+    } finally {
+      clearTimeout(slow);
+      if (mine === turn) bar(false);
+    }
+  };
+  const inApp = (u) => u.origin === location.origin && /^\\/app(\\/|$)/.test(u.pathname) && !/^\\/app\\/(file|export|live)$/.test(u.pathname);
+
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target || a.hasAttribute("download")) return;
+    const u = new URL(a.href);
+    if (!inApp(u) || !document.body.classList.contains("app") || (u.hash && u.pathname + u.search === location.pathname + location.search)) return;
+    e.preventDefault();
+    visit(u.href, { keep: a.classList.contains("back") });
+  });
+  addEventListener("popstate", () => document.body.classList.contains("app") && visit(location.href, { push: false, keep: true }));
+
+  document.addEventListener("submit", (e) => {
+    const f = e.target;
+    const u = new URL(f.action);
+    if (!inApp(u) || !document.body.classList.contains("app")) return;
+    e.preventDefault();
+    const data = new URLSearchParams(new FormData(f, e.submitter));
+    if (f.id === "send") return void send(f, u.href, data);
+    if (f.method === "get") return void visit(u.origin + u.pathname + "?" + data);
+    visit(u.href, { form: data });
+  });
+
+  // ---------- kirim ----------
+  // Kiriman tampil saat itu juga, lalu diganti versi server. Kalau gagal, teks dan file dikembalikan.
+  let queue = Promise.resolve();
+  const send = (f, url, data) => {
+    const key = threadKey();
+    const typed = $("text").value;
+    const files = picked;
+    if (!typed.trim() && !files.length) return;
+    if (typed.length > max() || files.some((x) => x.text.length > max())) return show("Terlalu panjang, maks " + max().toLocaleString("id-ID"));
+    for (const x of files) {
+      data.append("fname", x.name);
+      data.append("ftext", x.text);
+    }
+    const ghosts = [...(typed.trim() ? [{ title: typed.trim().split("\\n")[0].replace(/^[#>*\\s-]+/, "").slice(0, 120) }] : []), ...files.map((x) => ({ title: x.name }))].map((x) => {
+      const li = document.createElement("li");
+      const box = document.createElement("div");
+      const title = document.createElement("strong");
+      const meta = document.createElement("span");
+      li.className = "msgcard mine wait";
+      meta.className = "meta";
+      title.textContent = x.title;
+      meta.textContent = "Mengirim…";
+      box.append(title, meta);
+      li.append(box);
+      return li;
+    });
+    $("thread")?.querySelector(".hello")?.remove();
+    $("thread")?.append(...ghosts);
+    f.querySelectorAll(".replying, .msg").forEach((x) => x.remove());
+    $("text").value = "";
+    picked = [];
+    drafts.delete(key);
+    drawFiles();
+    show();
+    $("text").focus();
+    if ($("scroll")) $("scroll").scrollTop = $("scroll").scrollHeight;
+
+    const fail = (why) => {
+      ghosts.forEach((g) => g.remove());
+      if (threadKey() !== key) return void drafts.set(key, typed);
+      $("text").value = [typed, $("text").value].filter(Boolean).join("\\n");
+      picked = [...files, ...picked].slice(0, 10);
+      drawFiles();
+      show();
+      const p = document.createElement("p");
+      p.className = "msg err";
+      p.setAttribute("role", "alert");
+      p.textContent = why;
+      $("send").querySelector(".msg")?.remove();
+      $("send").prepend(p);
+      const reply = data.get("reply");
+      if (reply && !$("send").elements.reply) {
+        const i = document.createElement("input");
+        Object.assign(i, { type: "hidden", name: "reply", value: reply });
+        $("send").append(i);
       }
     };
+    queue = queue.then(async () => {
+      try {
+        const res = await fetch(url, { method: "POST", body: data });
+        const d = parse(await res.text());
+        if (!res.ok || !d.body.classList.contains("app")) return fail(d.querySelector(".msg.err, main p")?.textContent || "Belum terkirim. Coba lagi.");
+        ghosts.forEach((g) => g.remove());
+        if (threadKey() !== key) return refresh();
+        clock(d);
+        swap("people", d);
+        swap("thread", d);
+        // Hanya peringatan (kiriman ditahan) yang perlu terlihat; centang sudah cukup untuk yang lain.
+        const warn = d.querySelector(".done.warn");
+        $("scroll")?.querySelector(".done")?.remove();
+        if (warn) $("scroll")?.append(warn);
+        if ($("scroll")) $("scroll").scrollTop = $("scroll").scrollHeight;
+        if (location.search.includes("reply=")) history.replaceState(null, "", key);
+      } catch {
+        fail("Koneksi terputus. Belum terkirim, coba lagi.");
+      }
+    });
+  };
 
-    // Server mendorong sinyal lewat WebSocket. Kalau putus, sambung lagi dan ambil yang terlewat.
+  // ---------- pembaruan langsung ----------
+  const swap = (id, next) => {
+    const a = $(id);
+    const b = next.getElementById(id);
+    if (!a || !b) return;
+    const ghosts = id === "thread" ? [...a.querySelectorAll(".wait")] : [];
+    ghosts.forEach((g) => g.remove());
+    const at = a.contains(document.activeElement) ? document.activeElement : null;
+    const href = at && at.getAttribute("href");
+    // Tombol atau isian yang sedang dipakai jangan diganggu. Fokus tautan dikembalikan ke tautan yang sama.
+    if (a.innerHTML !== b.innerHTML && (!at || href)) {
+      a.replaceChildren(...b.childNodes);
+      if (href) [...a.querySelectorAll("a")].find((x) => x.getAttribute("href") === href)?.focus({ preventScroll: true });
+    }
+    a.append(...ghosts);
+  };
+  // Angka belum dibaca hilang begitu percakapannya benar-benar terlihat, seperti chat biasa.
+  const seen = new Map();
+  const look = () => {
+    const t = $("thread");
+    const id = Number([...(t?.querySelectorAll("[data-id]") || [])].at(-1)?.dataset.id);
+    if (!id || document.hidden || !t.offsetParent || seen.get(t.dataset.url) >= id) return;
+    seen.set(t.dataset.url, id);
+    const row = document.querySelector('#people [aria-current] b');
+    fetch("/app/seen", { method: "POST", body: new URLSearchParams({ u: t.dataset.url, id }) }).then(
+      (r) => r.ok && row?.remove(),
+      () => seen.delete(t.dataset.url)
+    );
+  };
+  // Notifikasi browser, hanya saat tab tidak dilihat dan hanya kalau sudah diizinkan.
+  const notify = (before, next) => {
+    if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+    for (const a of next.querySelectorAll("#people a.new")) {
+      const href = a.getAttribute("href");
+      const text = a.querySelector(".last span")?.textContent || "";
+      const n = Number(a.querySelector("b")?.textContent) || 0;
+      if (n <= (before.get(href) || 0)) continue;
+      try {
+        const note = new Notification(a.querySelector("strong").textContent, { body: text, tag: href });
+        note.onclick = () => {
+          focus();
+          note.close();
+          visit(new URL(href, location.href).href);
+        };
+      } catch {}
+    }
+  };
+  const counts = () => new Map([...document.querySelectorAll("#people a")].map((a) => [a.getAttribute("href"), Number(a.querySelector("b")?.textContent) || 0]));
+  const offer = () => {
+    const p = $("notif");
+    if (!p || !("Notification" in window) || Notification.permission === "denied") return;
+    p.hidden = false;
+    const b = p.querySelector("button");
+    const on = () => {
+      b.disabled = Notification.permission === "granted";
+      if (b.disabled) b.textContent = "Notifikasi browser aktif";
+    };
+    b.onclick = () => Notification.requestPermission().then(on);
+    on();
+  };
+  document.addEventListener("visibilitychange", look);
+
+  let busy = false;
+  let again = false;
+  const refresh = async () => {
+    if (busy) return void (again = true);
+    busy = true;
+    const at = turn;
+    const src = ($("thread") || $("live"))?.dataset.url || ($("first") ? "/app" : $("people") ? "/app?list" : null);
+    try {
+      const res = src && (await fetch(src));
+      if (res && res.redirected && new URL(res.url).pathname === "/login") location.href = "/login";
+      else if (res && res.ok) {
+        const next = parse(await res.text());
+        // Pengguna sudah pindah halaman selagi menunggu.
+        if (at === turn) {
+          clock(next);
+          if ($("first")) {
+            const asks = (root) => root.querySelectorAll(".ask").length;
+            if (next.body.classList.contains("app") || asks(next) > asks(document)) location.href = "/app";
+          } else {
+            const unread = /^\\(\\d+\\) /.exec(next.title)?.[0] || "";
+            document.title = unread + document.title.replace(/^\\(\\d+\\) /, "");
+            const box = $("scroll");
+            const bottom = box && $("thread") && box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+            const now = document.querySelector("#people [aria-current]")?.getAttribute("href");
+            for (const a of next.querySelectorAll("#people a")) a.getAttribute("href") === now ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+            notify(counts(), next);
+            swap("people", next);
+            swap("thread", next);
+            swap("live", next);
+            if (bottom) box.scrollTop = box.scrollHeight;
+            look();
+          }
+        } else again = true;
+      }
+    } catch {}
+    busy = false;
+    if (again) {
+      again = false;
+      refresh();
+    }
+  };
+
+  // Server mendorong sinyal lewat WebSocket. Kalau putus, sambung lagi dan ambil yang terlewat.
+  if ($("people") || $("first")) {
     let ws = null;
     let tries = 0;
     let timer = 0;
@@ -267,6 +486,8 @@ export const JS = `(() => {
     addEventListener("pageshow", (e) => e.persisted && connect());
     connect();
   }
+
+  ready();
 
   // Kode dari tautan ada di #fragment, yang tidak pernah dikirim ke server atau log.
   const code = /^#[A-Za-z0-9_-]{10,100}$/.test(location.hash) ? location.hash.slice(1) : "";
