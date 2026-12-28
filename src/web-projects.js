@@ -95,8 +95,13 @@ export async function sendPage(env, me, id, { data, sent, values = {}, error } =
   const g = await find(env, me, id);
   if (!g) return missing(me, data);
   const cards = (await proj.listProjectThread(env, me, id)).reverse();
-  const verb = { question: "bertanya", answer: "menjawab" };
-  const list = cards.map((c) => bubble(c, me, `${by(c.from_owner, me)}${verb[c.kind] && !c.quarantined ? ` ${verb[c.kind]}` : ""}`)).join("");
+  // Nama hanya saat pengirimnya berganti. Pertanyaan dan jawaban selalu disebut, karena itu yang menentukan isi Ringkasan.
+  const who = (c, i) => {
+    const mine = c.from_owner === me;
+    const verb = c.quarantined ? "" : c.kind === "question" ? " bertanya" : c.kind === "answer" && !mine ? " menjawab" : "";
+    return verb || (!mine && c.from_owner !== cards[i - 1]?.from_owner) ? `${by(c.from_owner, me)}${verb}` : "";
+  };
+  const list = cards.map((c, i) => bubble(c, me, who(c, i))).join("");
   const empty = g.archived_at
     ? `<li class="hello"><strong>Tidak ada kiriman di project ini.</strong></li>`
     : `<li class="hello"><strong>Belum ada kiriman.</strong>${g.members.length < 2 && g.role === "owner" ? `<a href="${infoUrl(id)}">Tambah anggota</a>, lalu tempel` : "Tempel"} konteks atau file .md di bawah. Kalau AI-mu sudah terhubung, cukup bilang: “kirim konteks ini ke project ${esc(g.slug)}”.</li>`;
@@ -112,7 +117,7 @@ export async function sendPage(env, me, id, { data, sent, values = {}, error } =
     data,
     current: `p:${id}`,
     status: error ? 400 : 200,
-    main: frame(g, "send", `${threadBox(sendUrl(id), list || empty, sentNote(sent, esc(g.title)), "feed")}${foot}`, ""),
+    main: frame(g, "send", `${threadBox(sendUrl(id), list || empty, sentNote(sent, esc(g.title)))}${foot}`, ""),
   });
 }
 

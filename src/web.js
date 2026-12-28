@@ -240,7 +240,11 @@ export function parsePaste(text) {
       parts[cur] = m[2].trim() ? [m[2]] : [];
     } else if (cur) parts[cur].push(line);
   }
-  if (!parts.title?.length || !parts.summary?.length) return freeText(text);
+  if (!parts.title?.length || !parts.summary?.length) {
+    const c = freeText(text);
+    // Pesan pendek sudah utuh di judulnya, jadi tidak ikut terhitung sebagai dokumen.
+    return c.detail === c.title ? { title: c.title, summary: c.summary } : c;
+  }
   const items = (k) => (parts[k] || []).map((s) => s.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter((s) => s && s !== "-");
   const args = { title: oneLine(parts.title.join(" ")), summary: oneLine(parts.summary.join(" ")) };
   const facts = items("facts").map((s) => {
@@ -257,7 +261,7 @@ export function parsePaste(text) {
 
 // ---------- percakapan ----------
 
-// who: siapa dan apa, hanya untuk kiriman di project ("Budi bertanya").
+// who: nama pengirim, hanya untuk kiriman di project ("Budi bertanya").
 export function bubble(c, me, who = "") {
   const mine = c.from_owner === me;
   // Cukup jam dan centang, seperti chat biasa. Rincian lain ada di dalam kartunya.
@@ -280,7 +284,7 @@ ${notes(error)}${values.reply ? `<p class="replying"><input type="hidden" name="
 
 export const sentNote = (sent, name) => (sent ? `<p class="done ${sent.flags ? "warn" : "sr"}" role="status">${sent.flags ? `Terkirim ke ${name}, tapi ditandai (${esc(sent.flags)}). Penerima perlu meninjaunya dulu.` : `Terkirim ke ${name}. AI-nya sudah bisa membacanya.`}</p>` : "");
 // data-url: alamat percakapan ini sendiri, karena alamat halaman bisa /app/sent atau /app/send.
-export const threadBox = (url, list, after, cls = "") => `<div class="scroll" id="scroll"><ol class="thread${cls && ` ${cls}`}" id="thread" data-url="${esc(url)}">${list}</ol>${after}</div>`;
+export const threadBox = (url, list, after) => `<div class="scroll" id="scroll"><ol class="thread" id="thread" data-url="${esc(url)}">${list}</ol>${after}</div>`;
 
 async function threadPage(env, me, to, { focus = "main", sent, values, error, data } = {}) {
   data ??= await chats(env, me);
@@ -405,7 +409,7 @@ async function cardPage(env, me, id) {
   return app(me, oneLine(h.title), {
     data,
     current: to,
-    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}Salin untuk AI</button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${h.project_id && h.kind === "question" ? "Jawab" : "Balas"}</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card">${asked}<h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${body.html}${verify}${seen}</article>${contents}</div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
+    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}<span>Salin<span class="desk"> untuk AI</span></span></button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${h.project_id && h.kind === "question" ? "Jawab" : "Balas"}</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card">${asked}<h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${body.html}${verify}${seen}</article>${contents}</div><pre id="raw" hidden>${esc(cardForAi(h))}</pre>`,
   });
 }
 
