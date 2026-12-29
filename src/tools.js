@@ -135,7 +135,7 @@ export async function releaseCard(env, me, id) {
 
 export async function listCards(env, me, { project = null, includeRead = false, limit = 10 } = {}) {
   const { results } = await env.DB.prepare(
-    `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.project, h.project_id, h.title, h.summary, h.reply_to, h.created_at, h.flags,
+    `SELECT h.id, h.kind, h.from_owner, h.to_owner, h.ask_to, h.project, h.project_id, h.title, h.summary, h.reply_to, h.created_at, h.flags,
             h.files, h.decisions, length(coalesce(h.detail, '')) AS dlen, ${QUARANTINED} AS quarantined,
             EXISTS (SELECT 1 FROM reads r WHERE r.handoff_id = h.id AND r.reader = ?1) AS is_read
      FROM handoffs h
@@ -151,9 +151,9 @@ export async function listCards(env, me, { project = null, includeRead = false, 
 // Pertanyaan orang lain yang masih menunggu saya: dari semua project aktif, dan yang dikirim langsung dalam dua minggu terakhir.
 export async function openAsks(env, me) {
   const { results } = await env.DB.prepare(
-    `SELECT h.id, h.kind, h.title, h.from_owner, h.project_id, h.created_at FROM handoffs h
+    `SELECT h.id, h.kind, h.title, h.summary, h.detail, h.open_questions, h.from_owner, h.project_id, h.created_at FROM handoffs h
      WHERE h.from_owner <> ?1 AND NOT ${QUARANTINED} AND (
-       (h.project_id IS NOT NULL AND ${IN_GROUP} AND ${OPEN_QUESTION} AND EXISTS (SELECT 1 FROM projects ap WHERE ap.id = h.project_id AND ap.archived_at IS NULL))
+       (h.project_id IS NOT NULL AND (h.ask_to IS NULL OR h.ask_to = ?1) AND ${IN_GROUP} AND ${OPEN_QUESTION} AND EXISTS (SELECT 1 FROM projects ap WHERE ap.id = h.project_id AND ap.archived_at IS NULL))
        OR (h.kind = 'question' AND h.project_id IS NULL AND h.created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-14 days') AND ${DIRECT}
            AND NOT EXISTS (SELECT 1 FROM handoffs an WHERE an.reply_to = h.id AND an.from_owner = ?1)))
      ORDER BY h.id LIMIT 30`
@@ -343,13 +343,14 @@ export const TOOLS = [
     name: "ask",
     title: "Tanya koneksi",
     annotations: WRITE,
-    description: "Kirim pertanyaan singkat ke koneksi atau project-mu daripada menebak. Satu pertanyaan per panggilan, supaya yang belum dijawab terlihat. Jawabannya datang sebagai kartu dengan reply_to.",
+    description: "Kirim pertanyaan ke koneksi atau project-mu daripada menebak. Pertanyaan soal pekerjaan project: isi project, lalu for untuk orang yang dituju, supaya tetap terlihat di project. Satu bahasan per panggilan. Kalau ada beberapa butir: baris pertama judulnya, lalu 1. 2. 3. per baris. Jawabannya datang sebagai kartu dengan reply_to.",
     inputSchema: {
       type: "object",
       properties: {
         question: { type: "string", maxLength: LIMITS.question },
-        to: { type: "string", description: "nama koneksi; kosong = anggota project, atau semua koneksi kalau itu bukan project-mu" },
-        project: { type: "string" },
+        to: { type: "string", description: "HANYA untuk pertanyaan pribadi ke satu koneksi; tidak muncul di project" },
+        project: { type: "string", description: "project-mu; semua anggota bisa melihat dan menjawab" },
+        for: { type: "string", description: "opsional, anggota project yang dituju. Jangan tulis namanya di dalam question" },
         context: { type: "string", maxLength: LIMITS.summary, description: "konteks 1-2 kalimat" },
         category: CATEGORY,
       },
@@ -411,9 +412,9 @@ async function insertCard(env, auth, c, rawArgs) {
   const last = "(SELECT max(id) FROM handoffs)";
   const batch = [
     env.DB.prepare(
-      `INSERT INTO handoffs (project_id, from_owner, project, kind, to_owner, reply_to, title, summary, detail, via, flags, created_at, category, ${JSON_COLS.join(", ")})
-       VALUES (?1, CASE WHEN ?1 IS NULL THEN ?2 ELSE (${sender}) END, ${placeholders(11 + JSON_COLS.length)}) RETURNING id`
-    ).bind(pid, auth.owner, c.project, c.kind, c.to, c.reply_to, c.title, c.summary, c.detail, auth.via, flags, createdAt, c.category ?? null, ...cols),
+      `INSERT INTO handoffs (project_id, from_owner, project, kind, to_owner, reply_to, title, summary, detail, via, flags, created_at, category, ask_to, ${JSON_COLS.join(", ")})
+       VALUES (?1, CASE WHEN ?1 IS NULL THEN ?2 ELSE (${sender}) END, ${placeholders(12 + JSON_COLS.length)}) RETURNING id`
+    ).bind(pid, auth.owner, c.project, c.kind, c.to, c.reply_to, c.title, c.summary, c.detail, auth.via, flags, createdAt, c.category ?? null, c.ask_to ?? null, ...cols),
     env.DB.prepare(`INSERT INTO search_idx (body, owner, to_owner, project, ref_kind, ref_id) SELECT ?, ?, ?, ?, 'handoff', CAST(${last} AS TEXT)`).bind(
       texts.join("\n"),
       auth.owner,
@@ -486,7 +487,7 @@ function renderCard(h, sections) {
 const SECTIONS = ["summary", "facts", "assumptions", "decisions", "open_questions", "next_steps", "files", "refs", "detail"];
 
 const cardHead = (h) =>
-  `#${h.id} ${h.kind} dari ${h.from_owner}${h.to_owner ? ` untuk ${h.to_owner}` : ""}${h.project_id ? ` untuk project ${h.project}` : h.project ? ` [${h.project}]` : ""}, ${h.created_at} (${ago(h.created_at)})${h.via ? `, lewat ${h.via}` : ""}${h.reply_to ? `, menjawab #${h.reply_to}` : ""}`;
+  `#${h.id} ${h.kind} dari ${h.from_owner}${h.to_owner ? ` untuk ${h.to_owner}` : ""}${h.project_id ? ` untuk project ${h.project}${h.ask_to ? `, ditujukan ke ${h.ask_to}` : ""}` : h.project ? ` [${h.project}]` : ""}, ${h.created_at} (${ago(h.created_at)})${h.via ? `, lewat ${h.via}` : ""}${h.reply_to ? `, menjawab #${h.reply_to}` : ""}`;
 
 // Teks satu kartu untuk dibaca AI, dipakai handoff_get dan tombol salin di web.
 export function cardForAi(h, sections = SECTIONS) {
@@ -575,23 +576,35 @@ const handlers = {
   },
 
   async ask(env, auth, args) {
+    // "to" berarti pribadi. Digabung dengan nama project-mu, maksudnya jadi tidak jelas: tanya balik, jangan diam-diam memilih.
+    if (args.to != null && args.project != null) {
+      const mine = (await myProjects(env, auth.owner)).find((g) => g.slug === args.project && !g.archived_at);
+      if (mine) throw new ToolError(`Belum dikirim. ${mine.slug} adalah project-mu. Supaya masuk ke project dan terlihat semua anggotanya: kosongkan 'to' dan isi for='${oneLine(String(args.to)).slice(0, 40)}'. Supaya pribadi: kosongkan 'project'.`);
+    }
     const { to, project, group, label } = await destination(env, auth, { to: args.to, project: args.project });
+    const askTo = str(args, "for", { max: LIMITS.name, pattern: NAME_RE });
+    if (askTo && !group) throw new ToolError("'for' hanya untuk pertanyaan ke project-mu. Untuk bertanya pribadi, isi 'to'.");
+    if (askTo && (askTo === auth.owner || !group.members.some((m) => m.name === askTo))) throw new ToolError(`'${askTo}' bukan anggota lain di project ${group.slug}. Anggota: ${group.members.map((m) => m.name).join(", ")}.`);
     const question = str(args, "question", { required: true, max: LIMITS.question });
     const context = str(args, "context", { max: LIMITS.summary, line: true });
     const line = oneLine(question);
+    // Pertanyaan berbaris-baris: baris pertama jadi judul, sisanya utuh di detail.
+    const many = question.includes("\n");
+    const head = many ? oneLine(question.split("\n")[0]).replace(/\s*:$/, "") || line : line;
     const c = {
       kind: "question",
-      title: line.length > LIMITS.title ? line.slice(0, LIMITS.title - 1) + "…" : line,
+      title: head.length > LIMITS.title ? head.slice(0, LIMITS.title - 1) + "…" : head,
       summary: line.slice(0, LIMITS.summary),
-      detail: [line.length > LIMITS.summary ? question : "", context ? `Konteks: ${context}` : ""].filter(Boolean).join("\n") || null,
+      detail: [many || line.length > LIMITS.summary ? question : "", context ? `Konteks: ${context}` : ""].filter(Boolean).join("\n") || null,
       to,
       project,
       group,
+      ask_to: askTo,
       reply_to: null,
     };
     await setCategory(env, auth, c, args);
     const { id, flags } = await insertCard(env, auth, c, args);
-    return `ok pertanyaan #${id} untuk ${label}; jawaban akan datang sebagai kartu dengan reply_to=${id}${quarantineNote(flags)}`;
+    return `ok pertanyaan #${id} untuk ${label}${askTo ? `, ditujukan ke ${askTo}` : ""}; jawaban akan datang sebagai kartu dengan reply_to=${id}${quarantineNote(flags)}`;
   },
 
   async handoff_inbox(env, auth, args) {
@@ -610,7 +623,7 @@ const handlers = {
     const safe = cards.filter((r) => !r.quarantined);
     if (safe.length) {
       const lines = safe.map((r) => {
-        const tag = r.kind === "handoff" ? "" : ` [${r.kind === "question" ? "tanya" : `jawab #${r.reply_to}`}]`;
+        const tag = r.kind === "handoff" ? "" : ` [${r.kind === "question" ? `tanya${r.ask_to ? ` untuk ${r.ask_to === me ? "kamu" : r.ask_to}` : ""}` : `jawab #${r.reply_to}`}]`;
         const extra = r.dlen ? ` (+detail ~${approxTokens(r.dlen)} tok)` : "";
         const read = includeRead && r.is_read ? " (dibaca)" : "";
         return `#${r.id}${tag} ${r.from_owner}${r.project ? ` [${r.project_id ? "project " : ""}${r.project}]` : ""}, ${ago(r.created_at)}${read}: ${oneLine(r.title)}\n  ${oneLine(r.summary)}${extra}`;

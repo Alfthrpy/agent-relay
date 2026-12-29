@@ -8,6 +8,7 @@ import { cardForAi, listCards, listReplies, listThread, loadCard, loadParent, ma
 import { clean, oneLine } from "./safety.js";
 import { CSS, JS } from "./assets.js";
 import { signal } from "./signal.js";
+import { readAsk, tidy } from "./questions.js";
 import { esc, excerpt, markdown } from "./markdown.js";
 import * as proj from "./projects.js";
 import { archivePage, archivedPage, decisionArgs, exportPage, homeProject, infoPage, newPage, pid, postProject, sendPage } from "./web-projects.js";
@@ -91,8 +92,21 @@ export const dot = (on) => (on ? DOT : "");
 // Satu baris daftar: gambar jenisnya, judul, keterangan kecil, dan paling banyak satu tindakan di kanan.
 export const line = (type, title, small, right = "", { fresh, cls = "", after = "" } = {}) =>
   `<li${cls && ` class="${cls}"`}><span class="ic" title="${TYPE[type][0]}">${TYPE[type][1]}</span><span class="body"><span class="t">${title}${dot(fresh)}</span><small>${small}</small>${after}</span>${right}</li>`;
-export const cardLink = (id, title, held) => `<a href="/app/card?id=${Number(id)}">${held ? HELD : esc(oneLine(title))}</a>`;
+export const cardLink = (id, title, held) => `<a href="/app/card?id=${Number(id)}">${held ? HELD : esc(tidy(title))}</a>`;
 export const answerBtn = (id) => `<a class="btn quiet" href="/app/send?reply=${Number(id)}">Jawab</a>`;
+// Satu pertanyaan dengan isinya, sama bentuknya di semua halaman. do: tombol di bawahnya.
+export function askItem(c, me, { small = "", max = 5, fresh, buttons = "", foot = "" } = {}) {
+  const q = readAsk(c);
+  const left = q.items.length - max;
+  const whom = c.ask_to ? `<b>Untuk ${c.ask_to === me ? "kamu" : cap(c.ask_to)}</b>, ` : "";
+  const by = `${whom ? "dari" : "Dari"} ${c.from_owner === me ? "kamu" : cap(c.from_owner)}, ${stamp(c.created_at)}`;
+  const extra = q.items.length && q.rest ? oneLine(q.rest) : "";
+  return `<li class="q"><small>${whom}${by}${small}</small><strong>${`<a href="/app/card?id=${Number(c.id)}">${esc(q.title)}</a>`}${dot(fresh)}</strong>${q.items.length ? `<ol>${q.items.slice(0, max).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>${left > 0 ? `<a class="rest" href="/app/card?id=${Number(c.id)}">${left} pertanyaan lagi</a>` : ""}` : ""}${extra ? `<p>${esc(extra.length > 220 ? `${extra.slice(0, 219)}…` : extra)}</p>` : ""}${q.tag && !c.ask_to ? `<small class="tag">${esc(q.tag)}</small>` : ""}${foot}${buttons ? `<div class="do">${buttons}</div>` : ""}</li>`;
+}
+export const askCount = (c) => readAsk(c).items.length;
+// Menandai pertanyaan yang sudah terjawab di tempat lain, dan membukanya lagi. Hanya untuk penanya dan pemilik project.
+export const markBtn = (project, card, { undo = false, from = "" } = {}) =>
+  `<form method="post" action="/app/project" data-stay${undo ? "" : ' data-undo="ask-open"'}><input type="hidden" name="id" value="${Number(project)}"><input type="hidden" name="card" value="${Number(card)}"><input type="hidden" name="from" value="${from}"><button name="do" value="${undo ? "ask-open" : "close"}" class="quiet">${undo ? "Buka lagi" : `${I.check}Tandai terjawab`}</button></form>`;
 export const sect = (label, body, n = 0, more = "") => `<section><div class="sh"><h2>${label}${n ? `<span>${n}</span>` : ""}</h2>${more}</div>${body}</section>`;
 // Satu bentuk penyaring untuk semua daftar: kotak cari dan pilihan. Berubah langsung saat dipakai; tombolnya untuk tanpa skrip.
 export const sieve = (action, hidden, { q, what, selects = [] }, extra = "") => {
@@ -288,7 +302,7 @@ export function parsePaste(text) {
 
 // ---------- kirim manual ----------
 
-const KINDS = { note: ["Konteks atau dokumen", "Teks atau file .md untuk dibaca AI mereka."], question: ["Pertanyaan", "Tetap terlihat sampai ada yang menjawab."], decision: ["Keputusan", "Satu baris, satu keputusan. Dipegang semua orang dan AI-nya."] };
+const KINDS = { note: ["Konteks atau dokumen", "Teks atau file .md untuk dibaca AI mereka."], question: ["Pertanyaan", "Tetap terlihat sampai dijawab. Kalau banyak, tulis 1. 2. 3."], decision: ["Keputusan", "Satu baris, satu keputusan. Dipegang semua orang dan AI-nya."] };
 
 export const datalist = (cats) => `<datalist id="cats">${cats.map((c) => `<option value="${esc(c.name)}">`).join("")}</datalist>`;
 
@@ -298,7 +312,7 @@ export function composePage(me, data, to, { values = {}, error } = {}) {
   const kinds = to.kinds.filter((k) => !(reply && k === "question") && !(replace && k !== "decision"));
   const kind = kinds.includes(values.kind) ? values.kind : kinds[0];
   const pick = kinds.length < 2 ? `<input type="hidden" name="kind" value="${kind}">` : `<div class="kinds" role="radiogroup" aria-label="Apa yang dikirim">${kinds.map((k) => `<label><input type="radio" name="kind" value="${k}"${k === kind ? " checked" : ""}><span><strong>${k === "note" && reply ? "Jawaban" : KINDS[k][0]}</strong><small>${k === "note" && reply ? "Pertanyaannya dianggap selesai." : KINDS[k][1]}</small></span></label>`).join("")}</div>`;
-  const about = reply ? `<p class="replying"><input type="hidden" name="reply" value="${esc(reply.id)}">${reply.kind === "question" ? "Pertanyaan" : "Kiriman"} ${cap(reply.from_owner)}<strong>${esc(oneLine(reply.title))}</strong></p>` : replace ? `<p class="replying"><input type="hidden" name="replaces" value="${esc(replace.ref)}">Keputusan yang diganti<strong>${esc(oneLine(replace.text))}</strong></p>` : "";
+  const about = reply ? `<p class="replying"><input type="hidden" name="reply" value="${esc(reply.id)}">${reply.kind === "question" ? "Pertanyaan" : "Kiriman"} ${cap(reply.from_owner)}<strong>${esc(readAsk(reply).title)}</strong></p>${askCount(reply) ? `<ol class="toanswer">${readAsk(reply).items.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}` : replace ? `<p class="replying"><input type="hidden" name="replaces" value="${esc(replace.ref)}">Keputusan yang diganti<strong>${esc(oneLine(replace.text))}</strong></p>` : "";
   const title = reply ? "Jawab" : replace ? "Ganti keputusan" : "Kirim manual";
   const hint = replace ? "Tulis keputusan yang baru" : reply ? "Tulis jawabannya di sini" : "Tulis atau tempel di sini. File .md juga bisa langsung diseret ke halaman ini.";
   const gemini = `<details class="help"><summary>Pakai Gemini atau AI lain yang tidak bisa dihubungkan?</summary><ol><li>Salin perintah ini, lalu tempel ke AI-mu.<br><button type="button" class="quiet" data-copy="tpl">${I.copy}Salin perintah rangkum</button></li><li>Tempel jawabannya ke kotak di atas, lalu kirim.</li></ol><pre id="tpl" hidden>${esc(TEMPLATE)}</pre></details>`;
@@ -310,7 +324,7 @@ export function composePage(me, data, to, { values = {}, error } = {}) {
 ${notes(error)}<p class="dest">Ke <strong>${to.label}</strong></p>${about}${pick}
 <div class="box"><ul id="files" hidden></ul><textarea id="text" name="text" rows="8" required aria-label="Isi kiriman" placeholder="${hint}">${esc(values.text)}</textarea>
 <div class="tools"><label class="filebtn" hidden>${I.file}Pilih file .md<input type="file" id="file" multiple accept=".md,.markdown,.txt,text/plain,text/markdown"></label><span id="count" aria-live="polite" data-max="${LIMITS.detail}"></span></div></div>
-${to.categories ? `<label class="catin">Kategori <span class="dim">(opsional)</span><input name="category" list="cats" value="${esc(values.category ?? reply?.category ?? replace?.category ?? "")}" maxlength="${LIMITS.category}" placeholder="mis. Login" autocomplete="off"></label>${datalist(to.categories)}` : ""}<button class="go">Kirim</button>${reply || replace ? "" : gemini}</form></div>`,
+${to.people?.length && kinds.includes("question") ? `<label class="catin forin">Untuk siapa<select name="for"><option value="">Siapa saja di project</option>${to.people.map((n) => `<option value="${esc(n)}"${values.for === n ? " selected" : ""}>${esc(n.charAt(0).toUpperCase() + n.slice(1))}</option>`).join("")}</select></label>` : ""}${to.categories ? `<label class="catin">Kategori <span class="dim">(opsional)</span><input name="category" list="cats" value="${esc(values.category ?? reply?.category ?? replace?.category ?? "")}" maxlength="${LIMITS.category}" placeholder="mis. Login" autocomplete="off"></label>${datalist(to.categories)}` : ""}<button class="go">Kirim</button>${reply || replace ? "" : gemini}</form></div>`,
   });
 }
 
@@ -380,7 +394,7 @@ async function homePage(env, me, q, zone) {
   };
   const todo = [
     ...data.held.map((c) => line("note", cardLink(c.id, c.title, true), `Kiriman ${place(c)}. AI-mu belum bisa membacanya.`, `<a class="btn quiet" href="/app/card?id=${Number(c.id)}">Tinjau</a>`, { cls: "hold" })),
-    ...asks.map((c) => line("question", cardLink(c.id, c.title), `Pertanyaan ${place(c)}`, answerBtn(c.id))),
+    ...asks.map((c) => line("question", cardLink(c.id, c.title), `Pertanyaan ${place(c)}${askCount(c) ? `, ${askCount(c)} butir` : ""}`, answerBtn(c.id))),
   ];
   const waiting = new Set(asks.map((c) => c.id));
   const arrived = data.got.filter((c) => !c.quarantined && !waiting.has(c.id));
@@ -480,7 +494,7 @@ function talk(me, h, replies, { closed, frozen }) {
     return `<li>${top}${answer}</header><h3><a href="/app/card?id=${r.id}">${esc(oneLine(r.title))}</a></h3>${cardBody(r).html.replace(/ id="s\d+"/g, "")}${more}</li>`;
   });
   const label = h.kind === "question" ? "Percakapan" : "Balasan";
-  const done = closed ? `<p class="dim">Ditandai selesai oleh ${closed.actor === me ? "kamu" : cap(closed.actor)}, ${stamp(closed.ts)}.</p>` : "";
+  const done = closed ? `<p class="dim">Ditandai terjawab oleh ${closed.actor === me ? "kamu" : cap(closed.actor)}, ${stamp(closed.ts)}.</p>` : "";
   return `<section class="talk"><h2>${label}${items.length ? ` <span>${items.length}</span>` : ""}</h2>${items.length ? `<ol>${items.join("")}</ol>` : done ? "" : `<p class="dim">Belum ada yang menjawab.</p>`}${done}</section>`;
 }
 
@@ -528,12 +542,19 @@ async function cardPage(env, me, id, peek) {
   const copy = [h, ...replies.filter((r) => !r.quarantined)].map((r) => cardForAi(r) + (r.dlen > REPLY_TEXT ? "\n(Dokumen lengkapnya ada di kartu ini di Relay.)" : "")).join("\n\n");
   const body = cardBody(h, false, new Map(links.filter((l) => l.card_id === h.id).map((l) => [l.idx, l.by_card])));
   const contents = toc(body.heads);
+  // Pertanyaan berbutir ditulis ulang rapi: butirnya, usulannya, lalu konteksnya.
+  const ask = h.kind === "question" ? readAsk(h) : null;
+  const main = ask?.items.length ? `<div class="detail">${markdown([ask.items.map((s, i) => `${i + 1}. ${s}`).join("\n"), ask.rest, ask.context && `**Konteks:** ${ask.context}`].filter(Boolean).join("\n\n")).html}</div>` : body.html;
+  const asks = h.project_id && (ask || parseJson(h.open_questions, []).length);
+  const replied = replies.some((r) => r.reply_to === h.id && r.from_owner !== h.from_owner && !r.quarantined);
+  const mark = asks && !replied && group && !group.archived_at && (mine || group.role === "owner") ? `<div class="do">${markBtn(group.id, h.id, { undo: Boolean(closed), from: "card" })}</div>` : "";
+  const whom = h.ask_to ? `<p class="dim">Untuk <strong>${h.ask_to === me ? "kamu" : cap(h.ask_to)}</strong></p>` : ask?.tag ? `<p class="dim">${esc(ask.tag)}</p>` : "";
   const file = docName(h);
   const verify = !mine && h.kind !== "question" && !h.facts ? `<p class="note">Pengirim tidak mencantumkan sumber. Cek hal penting sebelum dipakai.</p>` : "";
   return app(me, oneLine(h.title), {
     data,
     current: to,
-    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}<span>Salin<span class="desk"> untuk AI</span></span></button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${h.project_id && h.kind === "question" ? "Jawab" : "Balas"}</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card">${asked}<h1>${esc(oneLine(h.title))}</h1>${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${group && h.category ? `<p class="dim">Kategori <a href="/app/archive?${esc(new URLSearchParams({ p: group.id, tab: h.kind === "question" ? "questions" : h.decisions ? "decisions" : "documents", c: h.category }))}">${esc(h.category)}</a></p>` : ""}${body.html}${verify}<div id="live" data-url="/app/card?id=${h.id}">${talk(me, h, replies, { closed, frozen: Boolean(group?.archived_at) || (h.project_id && !group) })}${seen}<pre id="raw" hidden>${esc(copy)}</pre></div></article>${contents}</div>`,
+    main: `${head(`<button type="button" class="quiet" data-copy="raw">${I.copy}<span>Salin<span class="desk"> untuk AI</span></span></button>${mine || group?.archived_at ? "" : `<a class="btn" href="/app/send?reply=${h.id}">${h.project_id && h.kind === "question" ? "Jawab" : "Balas"}</a>`}`)}<div class="scroll${contents ? " long" : ""}"><article class="card">${asked}<h1>${esc(ask ? ask.title : oneLine(h.title))}</h1>${whom}${file ? `<p class="file">${I.file}${esc(file)}<a href="/app/file?id=${h.id}" download>Unduh</a></p>` : ""}${group && h.category ? `<p class="dim">Kategori <a href="/app/archive?${esc(new URLSearchParams({ p: group.id, tab: h.kind === "question" ? "questions" : h.decisions ? "decisions" : "documents", c: h.category }))}">${esc(h.category)}</a></p>` : ""}${main}${verify}<div id="live" data-url="/app/card?id=${h.id}">${mark}${talk(me, h, replies, { closed, frozen: Boolean(group?.archived_at) || (h.project_id && !group) })}${seen}<pre id="raw" hidden>${esc(copy)}</pre></div></article>${contents}</div>`,
   });
 }
 
@@ -757,7 +778,7 @@ async function post(request, env, ctx, path, auth) {
     const reply = /^[1-9]\d{0,11}$/.test(f.get("reply") || "") ? Number(f.get("reply")) : null;
     // Project diperiksa di sini juga: kalau tidak ada atau sudah diarsipkan, tidak ada yang terkirim.
     const group = f.has("p") ? await proj.getProject(env, me, pid(f.get("p"))) : null;
-    const values = { reply, to: f.get("to") || "", project: (f.get("project") || "").trim(), text: f.get("text") || "", kind: f.get("kind") || "note", category: (f.get("category") || "").trim() };
+    const values = { reply, to: f.get("to") || "", project: (f.get("project") || "").trim(), text: f.get("text") || "", kind: f.get("kind") || "note", category: (f.get("category") || "").trim(), for: f.get("for") || "" };
     const old = group && f.has("replaces") ? await decisionRef(env, me, f.get("replaces")) : null;
     try {
       if (group?.archived_at) throw new ToolError("Project ini sudah diarsipkan, jadi hanya bisa dibaca.");
@@ -782,7 +803,7 @@ async function post(request, env, ctx, path, auth) {
         }
       });
       if (values.text.trim() || !docs.length) {
-        if (kind === "question") docs.unshift({ question: clean(values.text).trim() });
+        if (kind === "question") docs.unshift({ question: clean(values.text).trim(), ...(group && values.for ? { for: values.for } : {}) });
         else docs.unshift(kind === "decision" ? { ...decisionArgs(values.text), ...(old ? { replaces: [{ card: old.card, index: old.index }] } : {}) } : parsePaste(values.text));
       }
       // Untuk project, peers dikosongkan: kalau project-nya hilang di tengah jalan, kiriman gagal dan tidak jatuh ke semua koneksi.

@@ -192,8 +192,8 @@ async function setArchived(env, me, id, on) {
 export const archiveProject = (env, me, id) => setArchived(env, me, id, true);
 export const reopenProject = (env, me, id) => setArchived(env, me, id, false);
 
-// Untuk pertanyaan yang tidak perlu dijawab lagi. Yang sudah dijawab tidak perlu ditandai.
-export async function closeQuestion(env, me, cardId) {
+// Untuk pertanyaan yang sudah terjawab di tempat lain. close = false membukanya lagi. Yang sudah dibalas tidak perlu ditandai.
+export async function closeQuestion(env, me, cardId, close = true) {
   const h = await env.DB.prepare(
     `SELECT h.id, h.project_id, h.from_owner, ${ANSWER} AS answer_id, ${CLOSED} AS closed FROM handoffs h
      JOIN project_members m ON m.project_id = h.project_id AND m.name = ?1 WHERE h.id = ?2 AND ${ASKS}`
@@ -202,19 +202,17 @@ export async function closeQuestion(env, me, cardId) {
     .first();
   if (!h) throw new HttpError(404, "Pertanyaan tidak ditemukan.");
   const p = await getProject(env, me, h.project_id);
-  if (h.from_owner !== me && p.role !== "owner") throw new HttpError(403, "Hanya penanya atau pemilik project yang bisa menandai selesai.");
+  if (h.from_owner !== me && p.role !== "owner") throw new HttpError(403, "Hanya penanya atau pemilik project yang bisa menandainya.");
   if (p.archived_at) throw new HttpError(409, "Project ini diarsipkan dan hanya bisa dibaca.");
   if (h.answer_id) throw new HttpError(409, `Pertanyaan ini sudah dijawab di #${h.answer_id}.`);
-  if (!h.closed) {
-    await env.DB.prepare(
-      `INSERT INTO project_events (project_id, actor, action, card_id, ts) SELECT ?1, ?2, 'question_closed', ?3, ?4
-       WHERE NOT EXISTS (SELECT 1 FROM project_events WHERE project_id = ?1 AND card_id = ?3 AND action = 'question_closed')`
-    )
-      .bind(p.id, me, h.id, nowIso())
-      .run();
-    await signal(env, names(p));
-  }
-  return { id: h.id, status: "closed" };
+  // Diperiksa lagi di dalam INSERT, supaya dua klik berbarengan hanya tercatat sekali.
+  const { meta } = await env.DB.prepare(
+    `INSERT INTO project_events (project_id, actor, action, card_id, ts) SELECT ?1, ?2, ?3, h.id, ?5 FROM handoffs h WHERE h.id = ?4 AND ${CLOSED} <> ?6`
+  )
+    .bind(p.id, me, close ? "question_closed" : "question_reopened", h.id, nowIso(), close ? 1 : 0)
+    .run();
+  if (meta.changes) await signal(env, names(p));
+  return { id: h.id, status: close ? "closed" : "open" };
 }
 
 // ---------- ringkasan ----------
@@ -303,7 +301,7 @@ export async function overviewRows(env, me, id) {
   const sql = (s) => env.DB.prepare(s).bind(me, id);
   const [questions, decisions, dn, documents, fn, last, categories, news, nn, cards] = await env.DB.batch([
     // Yang paling lama menunggu dulu.
-    sql(`SELECT h.id, h.title, h.open_questions, h.from_owner, h.created_at, h.category, ${UNREAD} AS fresh FROM handoffs h WHERE h.project_id = ?2 AND ${OPEN_QUESTION} ORDER BY h.id LIMIT 50`),
+    sql(`SELECT h.id, h.kind, h.title, h.summary, h.detail, h.ask_to, h.open_questions, h.from_owner, h.created_at, h.category, ${UNREAD} AS fresh FROM handoffs h WHERE h.project_id = ?2 AND ${OPEN_QUESTION} ORDER BY h.id LIMIT 50`),
     sql(`SELECT h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.created_at, h.title AS card_title, h.category, ${UNREAD} AS fresh, ${ASKED} FROM ${DECISIONS} AND dr.by_card IS NULL ORDER BY h.id DESC, d.key LIMIT 40`),
     sql(`SELECT count(*) AS n FROM ${DECISIONS} AND dr.by_card IS NULL`),
     sql(`SELECT h.id, h.title, h.from_owner, h.created_at, h.files, h.category, 0 AS quarantined, ${UNREAD} AS fresh FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED} ORDER BY h.id DESC LIMIT 6`),
@@ -315,7 +313,7 @@ export async function overviewRows(env, me, id) {
          FROM handoffs h LEFT JOIN handoffs q ON q.id = h.reply_to AND ${readable("q")} WHERE h.project_id = ?2 AND ${UNREAD} ORDER BY h.id DESC LIMIT 10`),
     sql(`SELECT count(*) AS n FROM handoffs h WHERE h.project_id = ?2 AND ${UNREAD}`),
     // Bahan gambar di ringkasan: isi tiap topik dan urutan kiriman.
-    sql(`SELECT h.id, h.kind, h.title, h.from_owner, h.reply_to, h.created_at, h.category, h.files, length(coalesce(h.detail, '')) AS dlen, h.open_questions IS NOT NULL AS asks, ${OPEN_QUESTION} AS pending, ${FILED} AS filed,
+    sql(`SELECT h.id, h.kind, h.title, h.from_owner, h.reply_to, h.created_at, h.category, h.files, h.ask_to, length(coalesce(h.detail, '')) AS dlen, h.open_questions IS NOT NULL AS asks, ${OPEN_QUESTION} AS pending, ${FILED} AS filed,
          coalesce(json_array_length(h.decisions), 0) - (SELECT count(*) FROM decision_replacements r WHERE r.card_id = h.id) AS decided, h.decisions IS NOT NULL AS decisions
          FROM handoffs h WHERE h.project_id = ?2 AND NOT ${QUARANTINED} ORDER BY h.id DESC LIMIT 300`),
   ]);
@@ -355,7 +353,7 @@ export function briefText(me, p, o) {
   const body = [
     `Judul: ${p.title}`,
     ...(o.categories.length ? [`Kategori: ${o.categories.map((c) => `${oneLine(c.name)} (${c.n})`).join(", ")}`] : []),
-    section("Pertanyaan belum dijawab", o.questions.map((q) => `#${q.id} ${q.from_owner}, ${ago(q.created_at)}${cat(q)}: ${oneLine(q.title)}${q.open_questions ? ` (berisi ${parseJson(q.open_questions, []).length} pertanyaan, buka kartunya)` : ""}`), p.question_count, "tidak ada"),
+    section("Pertanyaan belum dijawab", o.questions.map((q) => `#${q.id} ${q.from_owner}${q.ask_to ? ` untuk ${q.ask_to}` : ""}, ${ago(q.created_at)}${cat(q)}: ${oneLine(q.title)}${q.open_questions ? ` (berisi ${parseJson(q.open_questions, []).length} pertanyaan, buka kartunya)` : ""}`), p.question_count, "tidak ada"),
     section("Keputusan yang berlaku", o.decisions.map((d) => `#${d.card_id} index ${d.index}, ${day(d)}${cat(d)}${d.asked_id ? `, menjawab #${d.asked_id}` : ""}: ${oneLine(d.text)}`), o.decision_count, "belum ada"),
     section(
       "Dokumen terbaru",
@@ -411,7 +409,8 @@ const ARCHIVE = {
   decisions: `SELECT h.id * 100 + 99 - d.key AS key, ${UNREAD} AS fresh, h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.from_owner AS who, h.created_at, h.title AS card_title, h.category, ${ASKED},
       rep.id AS rep_id, rep.from_owner AS rep_from, rep.created_at AS rep_at, CASE WHEN rep.id IS NULL THEN 'active' ELSE 'replaced' END AS status
     FROM ${DECISIONS} AND ${has("d.value", "h.title", "h.from_owner", "q.title")}`,
-  questions: `SELECT q.id AS key, q.self_fresh OR (a.id IS NOT NULL AND ${freshOf("a")}) AS fresh, q.self_fresh, a.id IS NOT NULL AND ${freshOf("a")} AS answer_fresh, q.id, q.title, q.open_questions, q.from_owner, q.from_owner AS who, q.created_at, q.category, CASE WHEN q.answer_id IS NOT NULL THEN 'answered' WHEN q.closed THEN 'closed' ELSE 'open' END AS status,
+  // Yang belum dijawab selalu di atas.
+  questions: `SELECT CASE WHEN q.answer_id IS NULL AND NOT q.closed THEN 1000000000000 ELSE 0 END + q.id AS key, q.self_fresh OR (a.id IS NOT NULL AND ${freshOf("a")}) AS fresh, q.self_fresh, a.id IS NOT NULL AND ${freshOf("a")} AS answer_fresh, q.id, q.kind, q.title, q.summary, q.detail, q.ask_to, q.open_questions, q.from_owner, q.from_owner AS who, q.created_at, q.category, CASE WHEN q.answer_id IS NOT NULL THEN 'answered' WHEN q.closed THEN 'closed' ELSE 'open' END AS status,
       q.answer_id, a.from_owner AS answered_by, a.title AS answer_title, coalesce(json_array_length(a.decisions), 0) AS answer_decisions
     FROM (SELECT h.*, ${UNREAD} AS self_fresh, ${ANSWER} AS answer_id, ${CLOSED} AS closed FROM handoffs h WHERE h.project_id = ?2 AND ${ASKS} AND NOT ${QUARANTINED}) q
     LEFT JOIN handoffs a ON a.id = q.answer_id WHERE ${has("q.title", "q.from_owner", "q.detail", "q.open_questions", "a.title")}`,
@@ -449,11 +448,12 @@ export async function projectArchive(env, me, id, { tab = "documents", q = "", w
 // Siapa yang menandai pertanyaan selesai tanpa jawaban.
 export const closedBy = (env, me, id) =>
   env.DB.prepare(
-    `SELECT e.actor, e.ts FROM project_events e JOIN project_members m ON m.project_id = e.project_id AND m.name = ?1
-     WHERE e.card_id = ?2 AND e.action = 'question_closed' ORDER BY e.id DESC LIMIT 1`
+    `SELECT e.actor, e.ts, e.action FROM project_events e JOIN project_members m ON m.project_id = e.project_id AND m.name = ?1
+     WHERE e.card_id = ?2 AND e.action IN ('question_closed', 'question_reopened') ORDER BY e.id DESC LIMIT 1`
   )
     .bind(me, id)
-    .first();
+    .first()
+    .then((e) => (e?.action === "question_closed" ? e : null));
 
 export async function cardReaders(env, me, id) {
   const { results } = await env.DB.prepare(
@@ -478,7 +478,8 @@ const EVENT_TEXT = {
   archived: (e) => `${e.actor} mengarsipkan project`,
   reopened: (e) => `${e.actor} membuka lagi project`,
   categorized: (e) => `${e.actor} mengatur kategori ${e.target} kiriman`,
-  question_closed: (e) => `${e.actor} menandai pertanyaan #${e.card_id} selesai`,
+  question_closed: (e) => `${e.actor} menandai pertanyaan #${e.card_id} terjawab`,
+  question_reopened: (e) => `${e.actor} membuka lagi pertanyaan #${e.card_id}`,
 };
 
 function exportCard(h, readers, replaced) {

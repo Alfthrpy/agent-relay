@@ -1,5 +1,6 @@
 // Uji project: siapa boleh melihat dan mengirim, arsip, riwayat, dan ekspor. Semua data buatan.
 // Dijalankan oleh scripts/test.mjs.
+import { readAsk } from "../src/questions.js";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -258,7 +259,7 @@ ok("keputusan lama tersimpan dan ditandai", t.length === 3 && t.find((i) => i.ca
 t = (await projects.projectArchive(env, bn, K, { tab: "activity" })).items.filter((i) => i.action === "question_closed");
 ok("penutupan pertanyaan tercatat sekali", t.length === 1 && t[0].actor === an && t[0].card_id === q2 && t[0].card_title === "Pakai Postgres?", t);
 const mdK = await projects.exportProject(env, bn, K);
-ok("ekspor menandai keputusan yang digantikan", mdK.includes(`Token berlaku 15 menit (digantikan #${d2})`) && mdK.includes(`menandai pertanyaan #${q2} selesai`), mdK);
+ok("ekspor menandai keputusan yang digantikan", mdK.includes(`Token berlaku 15 menit (digantikan #${d2})`) && mdK.includes(`menandai pertanyaan #${q2} terjawab`), mdK);
 ok("ringkasan ditutup untuk orang luar", (await status(projects.projectOverview(env, dn, K))) === 404 && (await status(projects.projectBrief(env, dn, K))) === 404);
 
 // Kategori: satu per kartu, ikut ke jawaban dan pengganti, dan bisa disaring.
@@ -426,6 +427,29 @@ await tool(E, "handoff_post", { reply_to: w1, title: "Dijawab", summary: "x" });
 ok("dibalas orang lain: tidak menunggu lagi", (await waits()) === 1);
 await projects.closeQuestion(env, dn, w2);
 ok("ditandai terjawab oleh pemilik: tidak menunggu lagi", (await waits()) === 0);
+await projects.closeQuestion(env, dn, w2, false);
+await projects.closeQuestion(env, dn, w2, false);
+ok("dibuka lagi: menunggu lagi, tercatat sekali", (await waits()) === 1 && (await projects.projectArchive(env, dn, W, { tab: "activity" })).items.filter((i) => i.action === "question_reopened").length === 1 && !(await projects.closedBy(env, dn, w2)));
+await projects.closeQuestion(env, dn, w2);
+ok("bisa ditandai lagi sesudah dibuka", (await waits()) === 0);
+
+// Pertanyaan ke satu orang di dalam project.
+r = await tool(D, "ask", { project: "tanya-jawab", to: en, question: "Rahasia atau bukan?" });
+ok("to dan project-mu sekaligus: ditolak dengan petunjuk", r.isError && r.text.includes(`for='${en}'`), r.text);
+r = await tool(D, "ask", { project: "tanya-jawab", for: "bukan-anggota", question: "Halo?" });
+ok("for harus anggota", r.isError && /bukan anggota/.test(r.text), r.text);
+r = await tool(D, "ask", { to: en, for: en, question: "Halo?" });
+ok("for hanya untuk project", r.isError, r.text);
+r = await tool(D, "ask", { project: "tanya-jawab", for: en, question: "Soal ongkir:\n1. Per kota?\n2. Per berat?", context: "Untuk besok" });
+const f1 = idOf(r);
+const fq = (await projects.projectArchive(env, en, W, { tab: "questions" })).items[0];
+ok("ditujukan ke satu orang, tetap terlihat di project", fq.id === f1 && fq.ask_to === en && fq.title === "Soal ongkir" && fq.status === "open", fq);
+ok("butirnya terbaca utuh", readAsk(fq).items.join("|") === "Per kota?|Per berat?" && readAsk(fq).context === "Untuk besok", readAsk(fq));
+ok("yang dituju melihatnya di Beranda, yang lain tidak", (await tools.openAsks(env, en)).some((c) => c.id === f1) && !(await tools.openAsks(env, dn)).some((c) => c.id === f1));
+ok("AI yang dituju tahu", /tanya untuk kamu/.test((await tool(E, "handoff_inbox", { project: "tanya-jawab" })).text));
+const one = readAsk({ kind: "question", title: "x", summary: "[Tindak lanjut No 5] Bobot: 1. Per K? 2. Kalau sub, versi 1.5 atau 3. bebas? Usulan: per K" });
+ok("butir yang menyambung satu baris", one.title === "Bobot" && one.tag === "Tindak lanjut No 5" && one.items.length === 3 && one.rest === "Usulan: per K", one);
+ok("angka biasa bukan daftar", !readAsk({ kind: "question", title: "Batas 5. 7 atau 1. 9?", summary: "Batas 5. 7 atau 1. 9?" }).items.length);
 await post("/api/projects/leave", E, { id: W });
 await post("/api/projects/leave", D, { id: W });
 

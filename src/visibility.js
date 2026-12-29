@@ -28,7 +28,8 @@ export const OPENED_BY_ME = "EXISTS (SELECT 1 FROM reads mr WHERE mr.handoff_id 
 
 // Jawaban terbaru dari orang lain di project yang sama. Jawaban yang dikarantina belum dihitung.
 export const ANSWER = `(SELECT max(an.id) FROM handoffs an WHERE an.reply_to = h.id AND an.project_id = h.project_id AND an.from_owner <> h.from_owner AND NOT ${quarantined("an")})`;
-export const CLOSED = "EXISTS (SELECT 1 FROM project_events qe WHERE qe.project_id = h.project_id AND qe.card_id = h.id AND qe.action = 'question_closed')";
+// Yang terakhir menentukan: ditandai terjawab, atau dibuka lagi.
+export const CLOSED = "coalesce((SELECT qe.action = 'question_closed' FROM project_events qe WHERE qe.project_id = h.project_id AND qe.card_id = h.id AND qe.action IN ('question_closed', 'question_reopened') ORDER BY qe.id DESC LIMIT 1), 0)";
 // Menunggu jawaban: pertanyaan, atau kiriman yang memuat daftar pertanyaan.
 export const ASKS = "(h.kind = 'question' OR h.open_questions IS NOT NULL)";
 export const OPEN_QUESTION = `(${ASKS} AND NOT ${QUARANTINED} AND NOT ${CLOSED} AND ${ANSWER} IS NULL)`;
