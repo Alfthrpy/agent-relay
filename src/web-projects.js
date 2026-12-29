@@ -63,12 +63,97 @@ function verdicts(items, me, { max = 99, right = () => "" } = {}) {
 }
 
 const act = (id, action, label, { cls = "quiet", ...fields } = {}) =>
-  `<form method="post" action="${infoUrl(id)}"><input type="hidden" name="id" value="${id}">${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("")}<button name="do" value="${action}" class="${cls}">${label}</button></form>`;
+  `<form method="post" action="${infoUrl(id)}"${action === "close" ? " data-stay" : ""}><input type="hidden" name="id" value="${id}">${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join("")}<button name="do" value="${action}" class="${cls}">${label}</button></form>`;
 const by = (n, me) => (n === me ? "Kamu" : cap(n));
+
+// Isi pertanyaannya langsung terbaca, tanpa membuka kartu. Kosong untuk pertanyaan biasa: judulnya sudah pertanyaannya.
+function asked(c, max = 4) {
+  const all = parseJson(c.open_questions, []).map((s) => oneLine(s)).filter(Boolean);
+  const rest = all.length - max;
+  return all.length ? `<ul class="asks">${all.slice(0, max).map((s) => `<li>${esc(s)}</li>`).join("")}${rest > 0 ? `<li class="dim">${rest} pertanyaan lagi</li>` : ""}</ul>` : "";
+}
+
+// ---------- gambar di ringkasan ----------
+// Semuanya SVG dari server: CSP melarang gaya di dalam HTML, dan tetap tampil tanpa skrip.
+
+const PARTS = [
+  ["decisions", "kep", "keputusan berlaku", "decided"],
+  ["questions", "tan", "menunggu jawaban", "pending"],
+  ["documents", "dok", "konteks &amp; dokumen", "filed"],
+];
+const swatch = (cls) => `<i class="sw ${cls}"></i>`;
+
+const totals = (id, counts) =>
+  `<div class="nums">${PARTS.map(([tab, cls, label], i) => `<a href="${esc(archiveUrl(id, { tab, s: tab === "questions" ? "open" : "" }))}"><strong>${counts[i]}</strong><span>${swatch(cls)}${label}</span></a>`).join("")}</div>`;
+
+// Satu batang per topik (kategori). Panjangnya sebanding dengan topik yang paling banyak isinya.
+function topics(id, cards) {
+  const map = new Map();
+  for (const c of cards) {
+    const key = (c.category || "").toLowerCase();
+    if (!map.has(key)) map.set(key, { name: c.category || "", cards: [], n: [0, 0, 0] });
+    const t = map.get(key);
+    t.cards.push(c);
+    PARTS.forEach(([, , , col], i) => (t.n[i] += Math.max(0, Number(c[col]))));
+  }
+  const sum = (t) => t.n[0] + t.n[1] + t.n[2];
+  const all = [...map.values()].filter(sum).sort((a, b) => !a.name - !b.name || sum(b) - sum(a));
+  const max = Math.max(1, ...all.map(sum));
+  return all
+    .map((t) => {
+      let x = 0;
+      const bars = PARTS.map(([, cls], i) => {
+        const w = (t.n[i] / max) * 100;
+        const at = x;
+        x += w;
+        return w ? `<rect class="${cls}" x="${at.toFixed(2)}%" width="${w.toFixed(2)}%" height="22"/>${w > 5 ? `<text x="${(at + w / 2).toFixed(2)}%" y="15.5">${t.n[i]}</text>` : ""}` : "";
+      });
+      const c = t.name || "-";
+      const links = PARTS.map(([tab, cls, label], i) => (t.n[i] ? `<a href="${esc(archiveUrl(id, { tab, c, s: tab === "questions" ? "open" : "" }))}">${swatch(cls)}${t.n[i]} ${label}</a>` : "")).join("");
+      const first = [...t.cards].filter((k) => k.pending || k.decided > 0 || k.filed).sort((a, b) => b.pending - a.pending || b.id - a.id).slice(0, 5);
+      const items = first.map((k) => `<li>${cardLink(k.id, k.title)}<small>${k.pending ? "Menunggu jawaban" : k.decided > 0 ? `${k.decided} keputusan` : TYPE[typeOf(k)][0]}</small></li>`).join("");
+      return `<details class="topic" data-key="${esc(c)}"><summary><strong>${t.name ? esc(t.name) : "Belum berkategori"}</strong><svg class="stack" height="22" role="img" aria-label="${PARTS.map(([, , label], i) => `${t.n[i]} ${label}`).join(", ")}">${bars.join("")}</svg></summary><p class="parts">${links}</p><ul>${items}</ul></details>`;
+    })
+    .join("");
+}
+
+// Kiriman terakhir, satu baris per orang, dari kiri (lama) ke kanan (baru). Garis menghubungkan kiriman dengan balasannya.
+const HUE = { decision: ["kep", "Keputusan"], question: ["tan", "Pertanyaan"], note: ["dok", "Konteks"], doc: ["dok", "Dokumen"], answer: ["jaw", "Jawaban"] };
+function flow(cards, me, cal) {
+  const last = cards.slice(0, 20).reverse();
+  const people = [...new Set(last.map((c) => c.from_owner))];
+  if (last.length < 3 || people.length < 2) return "";
+  const row = 44;
+  const h = people.length * row;
+  const x = (i) => `${(((i + 0.5) / last.length) * 100).toFixed(2)}%`;
+  const y = (c) => people.indexOf(c.from_owner) * row + row / 2;
+  const index = new Map(last.map((c, i) => [c.id, i]));
+  let day = "";
+  let labeled = -9;
+  const days = last.map((c, i) => {
+    const d = cal.short(c.created_at);
+    if (d === day) return "";
+    day = d;
+    const text = i - labeled >= 4;
+    if (text) labeled = i;
+    const at = `${((i / last.length) * 100).toFixed(2)}%`;
+    return `${i ? `<line class="grid" x1="${at}" x2="${at}" y1="0" y2="${h}"/>` : ""}${text ? `<text x="${at}" y="${h + 17}">${d}</text>` : ""}`;
+  });
+  const lanes = people.map((_, i) => `<line class="grid" x1="0" x2="100%" y1="${i * row + row / 2}" y2="${i * row + row / 2}"/>`);
+  const links = last.map((c, i) => (index.has(c.reply_to) ? `<line class="tie" x1="${x(index.get(c.reply_to))}" y1="${y(last[index.get(c.reply_to)])}" x2="${x(i)}" y2="${y(c)}"/>` : ""));
+  const dots = last.map((c, i) => {
+    const type = c.kind !== "question" && c.kind !== "answer" && c.asks && !c.decisions ? "question" : typeOf(c);
+    const [cls, label] = HUE[type];
+    const text = `${label} dari ${c.from_owner === me ? "kamu" : c.from_owner.charAt(0).toUpperCase() + c.from_owner.slice(1)}, ${cal.short(c.created_at)} ${cal.hour(c.created_at)}: ${oneLine(c.title)}`;
+    return `<a href="/app/card?id=${Number(c.id)}" aria-label="${esc(text)}"><title>${esc(text)}</title><circle class="hit" cx="${x(i)}" cy="${y(c)}" r="16"/><circle class="${cls}" cx="${x(i)}" cy="${y(c)}" r="7"/></a>`;
+  });
+  const key = [["kep", "Keputusan"], ["tan", "Pertanyaan"], ["dok", "Konteks &amp; dokumen"], ["jaw", "Jawaban"]].map(([c, l]) => `<span>${swatch(c)}${l}</span>`).join("");
+  return `<p class="legend">${key}</p><div class="flow"><ul>${people.map((n) => `<li>${n === me ? "Kamu" : cap(n)}</li>`).join("")}</ul><svg height="${h + 24}" role="group" aria-label="Urutan ${last.length} kiriman terakhir">${days.join("")}${lanes.join("")}${links.join("")}${dots.join("")}</svg></div>`;
+}
 
 // ---------- ringkasan: apa yang menunggu, apa yang sudah diputuskan ----------
 
-export async function homeProject(env, me, id, { data, sent } = {}) {
+export async function homeProject(env, me, id, { data, sent, zone } = {}) {
   // data boleh berupa promise: semua diambil sekaligus, keanggotaan diperiksa sebelum apa pun ditampilkan.
   const [loaded, rows] = await Promise.all([data ?? chats(env, me), id ? proj.overviewRows(env, me, id) : null]);
   data = loaded;
@@ -81,8 +166,8 @@ export async function homeProject(env, me, id, { data, sent } = {}) {
   // Pertanyaan orang lain ditonjolkan, karena itu yang menunggu saya.
   const theirs = rows.questions.filter((q) => q.from_owner !== me);
   const mine = rows.questions.filter((q) => q.from_owner === me);
-  const waiting = theirs.slice(0, 3).map((q) => `<li><span class="body"><small>Menunggu jawaban, dari ${cap(q.from_owner)}, ${stamp(q.created_at)}</small><strong>${cardLink(q.id, q.title)}${dot(q.fresh)}</strong></span>${open ? `<a class="btn" href="/app/send?reply=${Number(q.id)}">Jawab</a>` : ""}</li>`);
-  const own = mine.slice(0, 3).map((q) => line("question", cardLink(q.id, q.title), `Kamu, ${stamp(q.created_at)}`, open ? act(id, "close", "Tandai selesai", { card: q.id, cls: "link" }) : ""));
+  const waiting = theirs.slice(0, 3).map((q) => `<li><span class="body"><small>Menunggu jawaban, dari ${cap(q.from_owner)}, ${stamp(q.created_at)}</small><strong>${cardLink(q.id, q.title)}${dot(q.fresh)}</strong>${asked(q)}</span>${open ? `<span class="do"><a class="btn" href="/app/send?reply=${Number(q.id)}">Jawab</a>${g.role === "owner" ? act(id, "close", "Sudah terjawab", { card: q.id, cls: "link" }) : ""}</span>` : ""}</li>`);
+  const own = mine.slice(0, 3).map((q) => line("question", cardLink(q.id, q.title), `Kamu, ${stamp(q.created_at)}`, open ? act(id, "close", "Sudah terjawab", { card: q.id, cls: "link" }) : "", { after: asked(q) }));
   // Yang belum dibuka. Pertanyaan yang sudah ada di kotak "menunggu jawaban" tidak diulang; titiknya ada di sana.
   const shown = new Set(theirs.slice(0, 3).map((q) => q.id));
   const unseen = rows.news.filter((c) => !shown.has(c.id));
@@ -95,13 +180,12 @@ export async function homeProject(env, me, id, { data, sent } = {}) {
     const about = c.asked_id ? `. ${c.asked_kind === "question" ? "Menjawab" : "Membalas"} ${cardLink(c.asked_id, c.asked_title)}` : "";
     return line(n && type !== "answer" ? "decision" : type, cardLink(c.id, c.title), `${what} dari ${cap(c.from_owner)}, ${stamp(c.created_at)}${type === "answer" && n ? `, ${n} keputusan` : ""}${about}`, "", { fresh: true });
   });
-  // Tiga kartu terbaru; sisanya di tab Keputusan.
-  const latest = new Set([...new Set(rows.decisions.map((d) => d.card_id))].slice(0, 3));
+  // Dua kartu terbaru; sisanya di tab Keputusan.
+  const latest = new Set([...new Set(rows.decisions.map((d) => d.card_id))].slice(0, 2));
   const decided = rows.decisions.filter((d) => latest.has(d.card_id));
-  const file = (c) => {
-    const type = typeOf(c);
-    return line(type, cardLink(c.id, c.title), `${TYPE[type][0]} dari ${by(c.from_owner, me).replace("Kamu", "kamu")}, ${stamp(c.created_at)}`, "", { fresh: c.fresh });
-  };
+  const shape = topics(id, rows.cards);
+  const sorted = rows.cards.some((c) => c.category);
+  const lanes = flow(rows.cards, me, calendar(zone));
   const slug = esc(g.slug);
   const tell = say(
     [
@@ -111,10 +195,11 @@ export async function homeProject(env, me, id, { data, sent } = {}) {
     ],
     `<div class="gem"><small>Pakai Gemini?</small><button type="button" class="quiet" data-copy="brief">${I.copy}Salin ringkasan project ini</button></div>`
   );
-  const body = `<div class="scroll">${sentNote(sent, esc(g.title))}<div id="live" class="ws" data-url="${groupUrl(id)}"><div class="brief"><div>
+  const body = `<div class="scroll">${sentNote(sent, esc(g.title))}<div id="live" class="ws" data-url="${groupUrl(id)}"><div class="brief"><div>${shape ? totals(id, [rows.decision_count, g.question_count, rows.document_count]) : ""}
 ${fresh.length ? sect("Baru untukmu", list(fresh), total, total > fresh.length ? `<a href="${esc(archiveUrl(id, { tab: "activity", s: "new" }))}">Lihat semua</a>` : "") : ""}${waiting.length ? `<ul class="waiting">${waiting.join("")}</ul>${theirs.length > 3 ? `<p class="under">${more("questions", `${theirs.length - 3} pertanyaan lain juga menunggu`)}</p>` : ""}` : ""}${own.length ? sect("Pertanyaanmu, menunggu jawaban", list(own), mine.length) : ""}
-${sect("Yang sudah diputuskan", decided.length ? verdicts(decided, me, { max: 3 }) : blank("Belum ada keputusan."), rows.decision_count, decided.length ? more("decisions", "Lihat semua") : "")}
-${sect("Konteks &amp; dokumen terbaru", rows.documents.length ? list(rows.documents.map(file)) : blank(`Belum ada. Bilang ke AI-mu: “kirim konteks ini ke project ${slug}”.`), rows.document_count, rows.document_count > rows.documents.length ? more("documents", "Lihat semua") : "")}</div>
+${shape ? sect("Isi project per topik", `${sorted ? "" : `<p class="dim">Belum ada kiriman yang diberi kategori, jadi semuanya masih jadi satu.</p>`}<div class="topics">${shape}</div>`, 0, open ? `<a href="${infoUrl(id)}&v=kategori">Atur kategori</a>` : "") : blank(`Belum ada isi. Bilang ke AI-mu: “kirim konteks ini ke project ${slug}”.`)}
+${decided.length ? sect("Keputusan terbaru", verdicts(decided, me, { max: 3 }), 0, more("decisions", "Lihat semua")) : ""}
+${lanes ? sect("Alur kiriman", lanes, 0, more("activity", "Lihat riwayat")) : ""}</div>
 ${tell}</div><pre id="brief" hidden>${esc(brief)}</pre><i hidden data-seen="${rows.last_id}"></i></div></div>`;
   return app(me, g.title, { data, current: `p:${id}`, main: frame(g, "home", body, open ? `<a class="btn quiet" href="${sendUrl(id)}">Kirim manual</a>` : "") });
 }
@@ -177,7 +262,7 @@ async function categoryPage(env, me, id, { error, typed } = {}) {
     status: error ? 400 : 200,
     main: `${bar("<h1>Atur kategori</h1>", "", archiveUrl(id, { tab: "decisions" }))}<div class="scroll"><div class="col">${notes(error)}
 <p class="dim">Satu kiriman satu kategori, maksimal ${LIMITS.categories} per project. Berlaku untuk semua anggota.</p><div class="hand"><small>Lebih cepat, bilang ke AI-mu:</small><div><span id="say0">rapikan kategori semua kiriman di project ${esc(g.slug)} di relay</span><button type="button" class="link" data-copy="say0" aria-label="Salin kalimat ini">${I.copy}</button></div></div>
-${cards.length ? `<form method="post" action="/app/project" class="catform"><input type="hidden" name="id" value="${id}">${datalist(cats)}<ul class="lines">${cards.map(row).join("")}</ul><p class="save"><button name="do" value="categorize">Simpan</button></p></form>` : blank("Belum ada kiriman di project ini.")}</div></div>`,
+${cards.length ? `<form method="post" action="/app/project" data-done class="catform"><input type="hidden" name="id" value="${id}">${datalist(cats)}<ul class="lines">${cards.map(row).join("")}</ul><p class="save"><button name="do" value="categorize">Simpan</button></p></form>` : blank("Belum ada kiriman di project ini.")}</div></div>`,
   });
 }
 
@@ -284,7 +369,9 @@ function calendar(zone) {
   const hour = new Intl.DateTimeFormat("id-ID", { timeZone, hour: "2-digit", minute: "2-digit" });
   const today = long.format(new Date());
   const yesterday = long.format(new Date(Date.now() - 864e5));
+  const brief = new Intl.DateTimeFormat("id-ID", { timeZone, day: "numeric", month: "short" });
   return {
+    short: (at) => brief.format(new Date(at)),
     day: (at) => {
       const d = long.format(new Date(at));
       return d === today ? "Hari ini" : d === yesterday ? "Kemarin" : d;
@@ -364,8 +451,8 @@ export async function archivePage(env, me, q, zone) {
       const n = c.answer_decisions;
       const small = `${c.status === "open" && mine ? "Belum dijawab. " : ""}${by(c.from_owner, me)}, ${stamp(c.created_at)}${c.category ? `, ${esc(c.category)}` : ""}${c.status === "closed" ? ". Ditandai selesai" : ""}`;
       const reply = c.status === "answered" ? `<small class="reply">${I.reply}<span>${c.answered_by === me ? "Jawabanmu" : `Jawaban ${cap(c.answered_by || "seseorang")}`}${n ? `, ${n} keputusan` : ""}<strong>${cardLink(c.answer_id, c.answer_title)}${dot(c.answer_fresh)}</strong></span></small>` : "";
-      const right = c.status !== "open" ? "" : !open ? '<span class="wait">Belum dijawab</span>' : `${mine || g.role === "owner" ? act(id, "close", "Tandai selesai", { card: c.id, from: "questions", cls: "link" }) : ""}${mine ? "" : answerBtn(c.id)}`;
-      return line("question", cardLink(c.id, c.title), small, right, { after: reply, fresh: c.self_fresh });
+      const right = c.status !== "open" ? "" : !open ? '<span class="wait">Belum dijawab</span>' : `${mine || g.role === "owner" ? act(id, "close", "Sudah terjawab", { card: c.id, from: "questions", cls: "link" }) : ""}${mine ? "" : answerBtn(c.id)}`;
+      return line("question", cardLink(c.id, c.title), small, right, { after: reply || (c.status === "open" ? asked(c, 9) : ""), fresh: c.self_fresh });
     },
     activity: (e) => `<li><span class="body"><span class="t">${sentence(e, me)}${dot(e.fresh)}</span></span><time class="at" data-hour datetime="${esc(e.at)}">${cal.hour(e.at)}</time></li>`,
   }[tab];
@@ -383,7 +470,7 @@ export async function archivePage(env, me, q, zone) {
   } else if (tab === "decisions") list = verdicts(items, me, { right: (d) => (d.replaced_by || !open ? "" : `<a class="link" href="/app/send?replace=${Number(d.card_id)}.${Number(d.index)}">Ganti</a>`) });
   else if (items.length) list = `<ul class="lines">${items.map(row).join("")}</ul>`;
   const sifted = query || who || category || s;
-  const none = before ? "Tidak ada yang lebih lama." : sifted ? `Tidak ada yang cocok. <a href="${esc(archiveUrl(id, { tab }))}">Hapus penyaring</a>` : NONE[tab];
+  const none = before ? "Tidak ada yang lebih lama." : sifted ? `Tidak ada yang cocok. <a href="${esc(archiveUrl(id, { tab }))}" data-swap>Hapus penyaring</a>` : NONE[tab];
   const pages = [before != null && `<a href="${esc(archiveUrl(id, here))}">Terbaru</a>`, next != null && `<a href="${esc(archiveUrl(id, { ...here, before: next }))}">Lebih lama</a>`].filter(Boolean);
   const names = found.people.map((n) => [n, n === me ? "Kamu" : n.charAt(0).toUpperCase() + n.slice(1)]);
   const selects = [

@@ -1,12 +1,12 @@
 // CSS dan JS halaman web, disajikan sebagai file terpisah supaya CSP bisa melarang inline script.
 
 export const CSS = `@font-face{font-family:Inter;src:url(/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
-:root{color-scheme:light dark;--bg:#fff;--side:#f7f8f7;--ink:#18201d;--dim:#626b67;--line:#e4e7e5;--hover:#eff1f0;--on:#e5e9e7;--mine:#e4f4ea;--acc:#137a4b;--btn:#18201d;--btnfg:#fff;--warn:#a33a1d;--warnbg:#fdeee8}
-@media(prefers-color-scheme:dark){:root{--bg:#161817;--side:#1c1f1d;--ink:#e9ecea;--dim:#9ca5a0;--line:#2c312e;--hover:#242826;--on:#2d3330;--mine:#1d3a2a;--acc:#6fcf9b;--btn:#e9ecea;--btnfg:#161817;--warn:#f5a48c;--warnbg:#3a231c}}
+:root{--kep:#0f6b41;--tan:#c06a12;--dok:#4a6cc4;--jaw:#8d9691;color-scheme:light dark;--bg:#fff;--side:#f7f8f7;--ink:#18201d;--dim:#626b67;--line:#e4e7e5;--hover:#eff1f0;--on:#e5e9e7;--mine:#e4f4ea;--acc:#137a4b;--btn:#18201d;--btnfg:#fff;--warn:#a33a1d;--warnbg:#fdeee8}
+@media(prefers-color-scheme:dark){:root{--kep:#3fa574;--tan:#d9822b;--dok:#6f90e0;--jaw:#7d8782;--bg:#161817;--side:#1c1f1d;--ink:#e9ecea;--dim:#9ca5a0;--line:#2c312e;--hover:#242826;--on:#2d3330;--mine:#1d3a2a;--acc:#6fcf9b;--btn:#e9ecea;--btnfg:#161817;--warn:#f5a48c;--warnbg:#3a231c}}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%}
 h1{font-size:1.6rem;line-height:1.25;letter-spacing:-.015em;font-weight:650;margin:0 0 10px;overflow-wrap:anywhere;text-wrap:balance}h2{font-size:1rem;font-weight:650;margin:0 0 6px}p{margin:0 0 14px}a{color:var(--acc)}small{display:block;font-size:.87rem;font-weight:400;color:var(--dim)}.dim,.lead{color:var(--dim)}time{color:var(--dim);white-space:nowrap}
-svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+svg:not([height]){width:18px;height:18px}svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .brand{display:inline-flex;align-items:center;gap:9px;font-weight:700;font-size:1.1rem;color:inherit;text-decoration:none}.logo{width:22px;height:22px;stroke-width:3.4;color:var(--acc)}
 label{display:block;font-weight:550;margin:0 0 16px}label small{margin-top:6px}input,textarea{display:block;width:100%;font:inherit;font-size:16px;font-weight:400;color:inherit;background:var(--bg);border:1px solid #a9b1ad;border-radius:8px;padding:10px 12px;margin-top:6px}input::placeholder,textarea::placeholder{color:var(--dim);opacity:1}input:focus{outline:2px solid var(--acc);outline-offset:-1px}
 label.check{display:flex;gap:12px;font-weight:400}label.check input{width:18px;height:18px;margin:3px 0 0;flex:none;accent-color:var(--acc)}
@@ -48,6 +48,12 @@ fieldset{border:0;padding:0;margin:0 0 18px}legend{padding:0;font-weight:550}.pi
 .ws{width:100%;max-width:1240px;padding:12px 8px 36px}.brief{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,350px);gap:0 44px;align-items:start}.brief section+section{margin-top:38px}.ws h2{font-size:1.18rem;letter-spacing:-.01em;margin:0 0 10px}.ws h2 span{color:var(--dim);font-weight:450;margin-left:5px}
 .lines{list-style:none;margin:0;padding:0}.lines li{display:flex;align-items:center;gap:18px;padding:13px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.lines a{color:inherit;text-decoration:none}.lines a:hover{text-decoration:underline}.lines small{margin-top:3px}.lines small a{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}.lines .t{display:block;font-size:1.06rem;line-height:1.45;font-weight:600}.lines form,.lines .btn,.lines .link{flex:none}.lines .link{font-size:.9rem;padding-right:0;color:var(--dim)}.lines .link:hover{color:var(--ink)}.old .t{text-decoration:line-through;text-decoration-thickness:1px;color:var(--dim)}.blank{color:var(--dim);border-top:1px solid var(--line);padding-top:13px;max-width:70ch}.more-of{margin:2px 0 0;padding-top:12px;border-top:1px solid var(--line)}.closed{flex:none;margin:0;padding:14px 24px;color:var(--dim);background:var(--side);border-bottom:1px solid var(--line)}
 .sieve{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 20px}.sieve input[type=search]{flex:1 1 240px;max-width:380px;margin:0}select{appearance:none;font:inherit;color:inherit;max-width:220px;min-height:42px;padding:8px 34px 8px 12px;border:1px solid #a9b1ad;border-radius:8px;text-overflow:ellipsis;cursor:pointer;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808a85' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 10px center/16px no-repeat}select.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:560}.sieve .link{margin-left:auto;color:var(--dim)}.sieve .link:hover{color:var(--ink)}.sh .sieve{margin:0 0 8px}.sh .sieve select{min-height:36px;padding-block:5px;font-size:.9rem;max-width:170px}
+.nums{display:flex;gap:12px 34px;margin:0 0 30px}.nums a{color:inherit;text-decoration:none}.nums strong{display:block;font-size:2.1rem;line-height:1.15;font-weight:660;letter-spacing:-.02em}.nums span{display:flex;align-items:center;gap:7px;color:var(--dim)}.nums a:hover span{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.sw{width:11px;height:11px;border-radius:3px;flex:none}.sw.kep{background:var(--kep)}.sw.tan{background:var(--tan)}.sw.dok{background:var(--dok)}.sw.jaw{background:var(--jaw)}svg .kep{fill:var(--kep)}svg .tan{fill:var(--tan)}svg .dok{fill:var(--dok)}svg .jaw{fill:var(--jaw)}
+.topic{border-top:1px solid var(--line)}.topic summary{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) 12px;gap:16px;align-items:center;padding:11px 4px 11px 0;cursor:pointer;list-style:none}.topic summary::-webkit-details-marker{display:none}.topic summary::after{content:"";width:8px;height:8px;border:solid var(--dim);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}.topic[open] summary::after{transform:translateY(2px) rotate(225deg)}.topic summary:hover{background:var(--hover)}.topic summary strong{font-weight:600;overflow-wrap:anywhere}.stack{width:100%;display:block}.stack rect{stroke:var(--bg);stroke-width:2}.stack text{fill:#fff;stroke:none;font-size:12.5px;font-weight:650;text-anchor:middle}
+.parts,.legend{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 6px;font-size:.92rem}.parts a,.legend span{display:flex;align-items:center;gap:7px;color:var(--dim);text-decoration-color:var(--line);text-underline-offset:3px}.parts a:hover{color:var(--ink)}.legend .sw{border-radius:50%}.topic ul{list-style:none;margin:0;padding:0 0 12px}.topic li{display:flex;justify-content:space-between;gap:18px;padding:6px 0;overflow-wrap:anywhere}.topic li a{color:inherit;text-decoration:none;font-weight:550}.topic li a:hover{text-decoration:underline}.topic li small{flex:none;margin:0}
+.flow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px}.flow ul{list-style:none;margin:0;padding:0}.flow li{height:44px;display:flex;align-items:center;font-weight:580;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.flow svg{width:100%;display:block;overflow:visible}.flow .grid{stroke:var(--line)}.flow .tie{stroke:var(--jaw);stroke-width:2;opacity:.55}.flow text{stroke:none;fill:var(--dim);font-size:12.5px}.flow circle{stroke:var(--bg);stroke-width:2}.flow .hit{fill:transparent;stroke:none}.flow a:hover circle:not(.hit),.flow a:focus-visible circle:not(.hit){stroke:var(--ink)}.flow a:focus{outline:0}
+.asks{list-style:disc;margin:5px 0 0;padding:0 0 0 17px}.waiting .asks li,.lines .asks li{display:list-item;padding:2px 0;border:0;font-size:.96rem;font-weight:400}.waiting .do{display:flex;flex-direction:column;align-items:stretch;gap:2px;flex:none}.waiting .link{width:100%;font-size:.87rem;color:var(--warn)}.waiting li:has(.asks){align-items:flex-start}
 .tabs b{color:var(--warn);font-weight:680;margin-left:6px}
 .qa{border:1px solid var(--line);border-radius:12px;margin:0 0 16px;overflow:hidden}.qa header{background:var(--side);padding:13px 18px;border-bottom:1px solid var(--line)}.qa small{margin:0}.qa h3{font-size:1.1rem;font-weight:650;line-height:1.4;margin:2px 0 3px;overflow-wrap:anywhere}.qa a{color:inherit;text-decoration:none}.qa a:hover{text-decoration:underline}.qa small a{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}.qa ul{list-style:none;margin:0;padding:0 18px}.qa li{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);line-height:1.5;overflow-wrap:anywhere}.qa li:first-child{border:0}.qa li>svg{color:var(--acc);margin-top:3px}.qa .old>svg{color:var(--dim)}.qa .t{display:block}.qa a.link{min-height:0;padding:0;line-height:1.65;font-size:.9rem;color:var(--dim)}.qa .rest{display:block;padding:10px 18px;border-top:1px solid var(--line);color:var(--dim);font-size:.92rem}.sh+.qa{margin-top:2px}
 .waiting{list-style:none;margin:0 0 30px;padding:0;background:var(--warnbg);border-radius:12px}.waiting li{display:flex;align-items:center;gap:16px;padding:14px 18px}.waiting li+li{border-top:1px solid var(--bg)}.waiting small,.waiting time{color:var(--warn)}.waiting strong{display:block;font-size:1.08rem;font-weight:620;line-height:1.4;overflow-wrap:anywhere}.waiting strong a{color:inherit;text-decoration:none}.waiting strong a:hover{text-decoration:underline}.waiting .btn{flex:none}.under{margin:-18px 0 30px;font-size:.92rem}.waiting+section{margin-top:0}section+.waiting{margin-top:30px}
@@ -59,7 +65,7 @@ fieldset{border:0;padding:0;margin:0 0 18px}legend{padding:0;font-weight:550}.pi
 .tell{background:var(--side);border:1px solid var(--line);border-radius:12px;padding:18px 20px 16px}.tell ul{list-style:none;margin:0;padding:0}.tell li{padding:10px 0;border-top:1px solid var(--line)}.tell li div{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-top:2px}.tell li span{font-weight:560;line-height:1.45;overflow-wrap:anywhere}.tell .link{min-height:28px;padding:3px 6px;margin-right:-6px;font-size:.85rem}.tell .dim{margin:0;padding-top:12px;border-top:1px solid var(--line);font-size:.87rem}.gem{padding:12px 0 14px;border-top:1px solid var(--line)}.gem button{width:100%;margin-top:8px;background:var(--bg)}.scroll>.msg{flex:none;margin:4px 8px 12px}#bar{flex:none}
 .card .talk{margin-top:30px}.talk>h2{font-size:1.1rem}.talk>h2 span{color:var(--dim);font-weight:400}.card .talk ol{list-style:none;margin:10px 0 0;padding:0}.card .talk ol>li{border:1px solid var(--line);border-radius:12px;padding:13px 18px 15px;margin:0 0 12px}.talk header{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:28px;font-size:.92rem;color:var(--dim)}.talk header strong{color:var(--ink);font-weight:620}.talk header .link{margin-left:auto;min-height:28px;padding:3px 8px}.talk h3{font-size:1.1rem;font-weight:620;line-height:1.45;margin:3px 0 4px}.talk h3 a{color:inherit;text-decoration:none}.talk h3 a:hover{text-decoration:underline}.talk li section{margin-top:12px}.talk li h2{font-size:.94rem}.talk li .sum{font-size:1rem;margin:0}.talk .file{margin:12px 0 0}.talk .held{color:var(--warn);margin:4px 0 0}
 .card .seenby{margin-top:32px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:.9rem}.seenby h2{font-size:.9rem;font-weight:580}.card .seenby ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:2px 22px}.seenby time{margin-left:7px}.seenby p,.seenby li{margin:0}
-@media(max-width:1080px){.brief{display:block}.brief aside{margin-top:34px;max-width:620px}}@media(max-width:760px){.bar.proj,.tabs{padding-inline:16px}.bar.proj{height:52px}.proj h1{font-size:1.15rem}.tabs{gap:20px}.ws{padding:8px 4px 28px}.desk{display:none}.kinds{grid-template-columns:1fr}.sieve input[type=search]{flex-basis:100%;max-width:none}.sieve select{flex:1 1 40%;max-width:none}.sh:has(.sieve){display:block}.catform .lines li{flex-wrap:wrap}.catform .lines .body{flex:1 1 70%}.catform .lines li>input{width:calc(100% - 31px);margin-left:31px}.lines li:has(form){flex-wrap:wrap}.lines li:has(form) .body{flex:1 1 75%}.lines li:has(form) form:first-of-type{margin-left:31px}.waiting li{padding:13px 14px;gap:12px}.qa header,.qa ul,.qa .rest{padding-inline:14px}.intro strong{font-size:1.25rem}.day{display:block}.day h2{padding:14px 0 0}.lines li{gap:12px}.closed{padding-inline:16px}}
+@media(max-width:1080px){.brief{display:block}.brief aside{margin-top:34px;max-width:620px}}@media(max-width:760px){.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.nums strong{font-size:1.7rem}.nums span{align-items:flex-start;line-height:1.3;font-size:.87rem}.nums .sw{margin-top:3px}.topic summary{grid-template-columns:minmax(0,1fr) 12px;gap:6px 14px}.stack{grid-row:2;grid-column:1/3}.flow{gap:8px}.flow li{max-width:74px;font-size:.87rem}.waiting li:has(.do form){flex-direction:column;align-items:flex-start;gap:8px}.waiting .do{flex-direction:row;align-items:center}.bar.proj,.tabs{padding-inline:16px}.bar.proj{height:52px}.proj h1{font-size:1.15rem}.tabs{gap:20px}.ws{padding:8px 4px 28px}.desk{display:none}.kinds{grid-template-columns:1fr}.sieve input[type=search]{flex-basis:100%;max-width:none}.sieve select{flex:1 1 40%;max-width:none}.sh:has(.sieve){display:block}.catform .lines li{flex-wrap:wrap}.catform .lines .body{flex:1 1 70%}.catform .lines li>input{width:calc(100% - 31px);margin-left:31px}.lines li:has(form){flex-wrap:wrap}.lines li:has(form) .body{flex:1 1 75%}.lines li:has(form) form:first-of-type{margin-left:31px}.waiting li{padding:13px 14px;gap:12px}.qa header,.qa ul,.qa .rest{padding-inline:14px}.intro strong{font-size:1.25rem}.day{display:block}.day h2{padding:14px 0 0}.lines li{gap:12px}.closed{padding-inline:16px}}
 .col,.card{width:100%;max-width:760px;padding:8px 8px 24px}.sep{margin-top:26px}.rows{list-style:none;margin:0;padding:0}.rows li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.inrow{display:flex;gap:8px;margin-top:6px}.inrow input{margin:0}.out{margin-top:24px}
 .card{max-width:860px;overflow-wrap:anywhere}.sum{font-size:1.08rem;line-height:1.6}.card section{margin-top:18px}.card h2{margin-bottom:4px}.card ul{margin:0;padding-left:20px}.card li{margin-bottom:5px}.raw{white-space:pre-wrap}.file{display:flex;align-items:center;gap:8px;color:var(--dim);margin:-2px 0 18px;overflow-wrap:anywhere}.file a{margin-left:6px;flex:none}.file svg,.fname svg{flex:none}.fname{display:flex;align-items:center;gap:6px;font-size:.82rem;color:var(--dim);margin-bottom:3px;overflow-wrap:anywhere}.fname svg{width:15px;height:15px}
 .tbl{overflow-x:auto;margin:0 0 18px;border:1px solid var(--line);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:.94rem;line-height:1.5}th,td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--line);overflow-wrap:break-word;min-width:72px}th{background:var(--side);font-weight:620}tbody tr:last-child td{border-bottom:0}td+td,th+th{border-left:1px solid var(--line)}.r{text-align:right;font-variant-numeric:tabular-nums}.c{text-align:center}
@@ -77,7 +83,38 @@ export const JS = `(() => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const drafts = new Map(); // teks yang belum terkirim, per tujuan
   const scrolls = new Map(); // posisi baca, supaya kembali dari dokumen tidak kehilangan tempat
+  const opens = new Map(); // topik yang sedang dibuka, per halaman
   let picked = [];
+
+  // ---------- riwayat ----------
+  // Tiap langkah mencatat nomor urut dan asalnya, jadi panah kembali benar-benar ke halaman sebelumnya.
+  // i: 0 berarti tidak ada halaman Relay sebelum ini di tab ini. prev: alamatnya. name: judulnya.
+  const plain = (t) => t.replace(/^\\(\\d+\\) /, "").replace(/ · Relay$/, "");
+  const note = () => {
+    try { sessionStorage.setItem("nav", nav.i); } catch {}
+  };
+  const begin = () => {
+    let i = 0;
+    let prev = "";
+    try {
+      const from = new URL(document.referrer);
+      const type = performance.getEntriesByType("navigation")[0]?.type;
+      // Halaman dimuat penuh dari halaman Relay lain, misalnya setelah versi baru dipasang.
+      if (type === "navigate" && from.origin === location.origin && /^\\/app(\\/|$)/.test(from.pathname)) {
+        i = Number(sessionStorage.getItem("nav") || 0) + 1;
+        prev = from.pathname + from.search;
+      }
+    } catch {}
+    return { i, prev, name: "" };
+  };
+  let nav = history.state?.i >= 0 ? history.state : begin();
+  if (document.body.classList.contains("app")) history.replaceState(nav, "");
+  note();
+  const step = (to, over) => {
+    if (!over) nav = { i: nav.i + 1, prev: keyOf(location.href), name: plain(document.title) };
+    history[over ? "replaceState" : "pushState"](nav, "", to);
+    note();
+  };
 
   // ---------- salin ----------
   document.addEventListener("click", async (e) => {
@@ -190,10 +227,16 @@ export const JS = `(() => {
   const soft = (d) => d.body.classList.contains("app") && document.body.classList.contains("app") && script(d) === script(document);
   const writing = () => $("send")?.dataset.url; // halaman kirim manual yang sedang terbuka
   const box = () => document.querySelector("main .scroll");
+  let flash = null; // kabar "Terkirim", ditampilkan sekali di halaman asal
   let here = location.href; // alamat halaman yang sedang tampil, juga saat tombol kembali baru saja ditekan
+  const unfolded = (root = document) => new Set([...root.querySelectorAll("details[data-key][open]")].map((d) => d.dataset.key));
+  const unfold = (keys, root = document) => {
+    for (const d of root.querySelectorAll("details[data-key]")) if (keys?.has(d.dataset.key)) d.open = true;
+  };
   const remember = () => {
     if (writing()) drafts.set(writing(), $("text").value);
     if (box()) scrolls.set(here, box().scrollTop);
+    opens.set(here, unfolded());
   };
 
   // Siapkan isi halaman yang baru dipasang.
@@ -208,7 +251,18 @@ export const JS = `(() => {
       if (matchMedia("(hover:hover)").matches) $("text").focus();
     }
     here = location.href;
+    if (keep) unfold(opens.get(here));
     if (keep && box()) box().scrollTop = scrolls.get(here) || 0;
+    // Sebutkan tujuannya, supaya jelas panah ini ke mana.
+    const arrow = document.querySelector(".bar .back:not(.menu)");
+    if (arrow && nav.i && nav.name) {
+      arrow.title = "Kembali ke " + nav.name;
+      arrow.setAttribute("aria-label", arrow.title);
+    }
+    if (flash && box()) {
+      box().prepend(flash);
+      flash = null;
+    }
     const tab = document.querySelector(".tabs [aria-current]");
     if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - 16;
     look();
@@ -281,14 +335,16 @@ export const JS = `(() => {
     for (const k of [...pages.keys()]) if (about(k) === id) pages.delete(k);
   };
   // Ambil lebih dulu. Server tidak menghitungnya sebagai "sudah dibuka".
+  let resting = 0; // jatah mengambil lebih dulu sedang habis
   const fetchAhead = (url) => {
     const k = keyOf(url);
-    if (stored(url) || !inApp(new URL(url, location.href)) || k.startsWith("/app/sent")) return null;
+    if (Date.now() < resting || stored(url) || !inApp(new URL(url, location.href)) || k.startsWith("/app/sent")) return null;
     if (flying.has(k)) return flying.get(k);
     const mine = era;
     const job = fetch(url, { headers: { "x-relay-peek": "1" } })
       .then(async (r) => {
         const html = await r.text();
+        if (r.status === 429) resting = Date.now() + 3e4;
         if (r.ok && !r.redirected && mine === era) stash(url, html);
       })
       .catch(() => {})
@@ -314,7 +370,9 @@ export const JS = `(() => {
   let aim = 0;
   const target = (e) => {
     const a = e.target.closest?.("a[href]");
-    return a && !a.target && !a.hasAttribute("download") && document.body.classList.contains("app") && inApp(new URL(a.href)) ? a.href : null;
+    if (!a || a.hasAttribute("target") || a.hasAttribute("download") || !document.body.classList.contains("app")) return null;
+    const u = new URL(a.getAttribute("href"), location.href); // tautan di dalam gambar tidak punya a.href biasa
+    return inApp(u) ? u.href : null;
   };
   document.addEventListener("pointerover", (e) => {
     clearTimeout(aim);
@@ -329,18 +387,15 @@ export const JS = `(() => {
   // ---------- buka halaman ----------
   let turn = 0;
   const bar = (on) => document.documentElement.classList.toggle("busy", on);
-  const place = (d, to, { push, ...opts }) => {
+  // how: "push" langkah baru, "swap" menggantikan halaman ini di riwayat, kosong berarti riwayatnya sudah benar.
+  const place = (d, to, { how, ...opts }) => {
     // Tujuan lain, lampiran lain: file yang belum terkirim jangan ikut pindah.
     if (d.getElementById("send")?.dataset.url !== writing()) picked = [];
-    // Setelah terkirim, yang tampil adalah halaman tujuannya. Tombol kembali tidak perlu lewat formulir lagi.
-    const live = d.getElementById("live")?.dataset.url;
-    const sent = new URL(to).pathname === "/app/sent" && live;
-    if (sent) to = new URL(live, to).href;
-    if (push && to !== location.href) history[sent && writing() ? "replaceState" : "pushState"](null, "", to);
+    if (how && to !== location.href) step(to, how === "swap");
     mount(d, opts);
     document.querySelector("main h1")?.closest("main").setAttribute("tabindex", "-1");
   };
-  const visit = async (url, { push = true, form, keep } = {}) => {
+  const visit = async (url, { how = "push", form, from, keep } = {}) => {
     const mine = ++turn;
     const key = form && writing();
     remember();
@@ -363,8 +418,8 @@ export const JS = `(() => {
         if (d && soft(d)) {
           bar(false);
           clearTimeout(slow);
-          place(d, new URL(url, location.href).href, { push, keep, cached: true });
-          push = false;
+          place(d, new URL(url, location.href).href, { how, keep, cached: true });
+          how = "";
           // Baru saja diambil: cukup. Kiriman tetap dibuka sungguhan supaya tercatat sudah dibaca.
           if (Date.now() - hit.at < 2000 && !keyOf(url).startsWith("/app/card")) return;
         } else hit = null;
@@ -390,7 +445,10 @@ export const JS = `(() => {
       }
       if (hit && res.ok && !res.redirected) return void (html === hit.html || apply(d, true));
       if (!res.ok) pages.delete(keyOf(url));
-      place(d, form && !res.redirected ? location.href : res.url, { push: push || res.redirected, keep });
+      // Mundur ke sesuatu yang sudah tidak ada atau tidak boleh dibuka lagi: ke Beranda saja.
+      if (!form && !how && res.status === 404) return void visit("/app", { how: "swap" });
+      if (form && res.redirected) return void finish(d, res.url, from);
+      place(d, form ? location.href : res.url, { how: how || (res.redirected ? "swap" : ""), keep });
     } catch {
       if (mine === turn && form) {
         idle();
@@ -402,17 +460,59 @@ export const JS = `(() => {
       if (mine === turn) bar(false);
     }
   };
+  // Formulir selesai: kembali ke tempat ia dibuka, dan formulirnya tidak tertinggal di riwayat.
+  const finish = (d, url, from) => {
+    const sent = new URL(url).pathname === "/app/sent" && d.getElementById("live")?.dataset.url;
+    const to = sent ? new URL(sent, url).href : url;
+    if (keyOf(to) === keyOf(location.href)) return place(d, to, { keep: true });
+    if (from && "stay" in from.dataset) return void visit(location.href, { how: "", keep: true });
+    const inside = Boolean(from?.closest("main"));
+    const same = keyOf(to) === nav.prev;
+    if (nav.i && inside && (same || "done" in from.dataset)) {
+      flash = sent ? d.querySelector("main .scroll > .msg") : null;
+      flash?.remove();
+      if (same) stash(to, d.documentElement.outerHTML);
+      return history.back();
+    }
+    place(d, to, { how: inside ? "swap" : "push" });
+  };
   const inApp = (u) => u.origin === location.origin && /^\\/app(\\/|$)/.test(u.pathname) && !/^\\/app\\/(file|export|live)$/.test(u.pathname);
 
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a[href]");
-    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target || a.hasAttribute("download")) return;
-    const u = new URL(a.href);
-    if (!inApp(u) || !document.body.classList.contains("app") || (u.hash && u.pathname + u.search === location.pathname + location.search)) return;
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const url = target(e);
+    if (!url) return;
+    const u = new URL(url);
     e.preventDefault();
-    visit(u.href, { keep: a.classList.contains("back") });
+    // Daftar isi hanya menggulir, bukan pindah halaman.
+    if (u.hash && u.pathname + u.search === location.pathname + location.search) return void $(u.hash.slice(1))?.scrollIntoView();
+    const now = keyOf(location.href);
+    const to = keyOf(url);
+    if (a.matches(".back:not(.menu)")) return void (nav.i ? history.back() : visit(url, { how: "swap" }));
+    // Di HP, daftar dan Beranda bolak-balik tanpa menumpuk.
+    if (nav.i && nav.prev === to && (a.matches(".menu") || (now === "/app?list" && to === "/app"))) return void history.back();
+    if (a.closest(".tabs")) {
+      // Berapa pun tab yang dibuka, kembali selalu ke Ringkasan dulu, lalu keluar dari project.
+      const home = a.closest(".tabs").querySelector("a").getAttribute("href");
+      if (now !== home) return void (nav.i && to === home && nav.prev === home ? history.back() : visit(url, { how: "swap" }));
+    }
+    visit(url, { how: "swap" in a.dataset ? "swap" : "push" });
   });
-  addEventListener("popstate", () => document.body.classList.contains("app") && visit(location.href, { push: false, keep: true }));
+  addEventListener("popstate", () => {
+    if (!document.body.classList.contains("app")) return;
+    nav = history.state?.i >= 0 ? history.state : { i: 0, prev: "", name: "" };
+    note();
+    if (keyOf(location.href) === keyOf(here) && !flash) {
+      // Batal pindah sebelum halamannya sempat tampil.
+      turn++;
+      bar(false);
+      const k = keyOf(here);
+      for (const scope of ["#people", ".tabs"]) if ([...document.querySelectorAll(scope + " a")].some((a) => a.getAttribute("href") === k)) mark(scope, (a) => a.getAttribute("href") === k);
+      return;
+    }
+    visit(location.href, { how: "", keep: true });
+  });
 
   document.addEventListener("submit", (e) => {
     const f = e.target;
@@ -420,10 +520,10 @@ export const JS = `(() => {
     if (!inApp(u) || !document.body.classList.contains("app")) return;
     e.preventDefault();
     const data = new URLSearchParams(new FormData(f, e.submitter));
-    if (f.id === "send") return void send(f, u.href, data, e.submitter);
+    if (f.id === "send") return void send(f, u.href, data);
     if (f.getAttribute("role") === "search") return void sift(f);
     if (f.method === "get") return void visit(u.origin + u.pathname + "?" + data);
-    visit(u.href, { form: data });
+    visit(u.href, { form: data, from: f });
   });
 
   // ---------- menyaring daftar ----------
@@ -450,7 +550,7 @@ export const JS = `(() => {
       clock(next);
       $("live").replaceWith(next);
       if (held) next.querySelector('[name="' + held + '"]')?.focus();
-      history.replaceState(null, "", u.href);
+      step(u.href, true);
       here = u.href;
       if (box()) box().scrollTop = Math.min(box().scrollTop, next.offsetTop);
       warm();
@@ -486,7 +586,7 @@ export const JS = `(() => {
     }
     b.disabled = true;
     b.textContent = "Mengirim…";
-    visit(url, { form: data });
+    visit(url, { form: data, from: f });
   };
 
   // ---------- pembaruan langsung ----------
@@ -496,9 +596,12 @@ export const JS = `(() => {
     if (!a || !b) return;
     const at = a.contains(document.activeElement) ? document.activeElement : null;
     const href = at && at.getAttribute("href");
+    const fold = at?.closest("summary")?.parentElement.dataset.key;
     // Tombol atau isian yang sedang dipakai jangan diganggu. Fokus tautan dikembalikan ke tautan yang sama.
-    if (a.innerHTML !== b.innerHTML && (force || !at || href)) {
+    if (a.innerHTML !== b.innerHTML && (force || !at || href || fold)) {
+      unfold(unfolded(a), b);
       a.replaceChildren(...b.childNodes);
+      if (fold) [...a.querySelectorAll("details[data-key]")].find((x) => x.dataset.key === fold)?.querySelector("summary").focus({ preventScroll: true });
       if (href) [...a.querySelectorAll("a")].find((x) => x.getAttribute("href") === href)?.focus({ preventScroll: true });
     }
   };
@@ -605,7 +708,7 @@ export const JS = `(() => {
       if (away) missed = true;
       const res = src && (await fetch(src, away ? { headers: { "x-relay-peek": "1" } } : {}));
       if (res && res.redirected && new URL(res.url).pathname === "/login") location.href = "/login";
-      else if (res && res.status === 404 && at === turn) wipe(), visit("/app"); // tidak lagi punya akses ke halaman ini
+      else if (res && res.status === 404 && at === turn) wipe(), visit("/app", { how: "swap" }); // tidak lagi punya akses ke halaman ini
       else if (res && res.ok) {
         const html = await res.text();
         const next = parse(html);
@@ -689,10 +792,16 @@ export const JS = `(() => {
   ready();
   warm();
 
+  // Mundur ke halaman masuk padahal masih masuk: langsung ke Beranda.
+  addEventListener("pageshow", (e) => {
+    const type = performance.getEntriesByType("navigation")[0]?.type;
+    if ($("login") && (e.persisted || type === "back_forward")) location.replace("/app");
+  });
+
   // Kode dari tautan ada di #fragment, yang tidak pernah dikirim ke server atau log.
   const code = /^#[A-Za-z0-9_-]{10,100}$/.test(location.hash) ? location.hash.slice(1) : "";
   if (code) {
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(history.state, "", location.pathname);
     const login = document.querySelector("#login [name=secret]");
     const join = document.querySelector("#join [name=invite]");
     if (login) login.value = code;

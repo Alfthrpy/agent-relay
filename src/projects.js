@@ -4,7 +4,7 @@
 import { signal } from "./signal.js";
 import { HttpError, LIMITS, NAME_RE, SLUG, ToolError, ago, nowIso, parseJson, placeholders } from "./lib.js";
 import { assertNoSecrets, clean, envelope, oneLine, scan } from "./safety.js";
-import { ANSWER, CLOSED, OPEN_QUESTION, QUARANTINED, UNREAD, freshOf, readable } from "./visibility.js";
+import { ANSWER, ASKS, CLOSED, OPEN_QUESTION, QUARANTINED, UNREAD, freshOf, readable } from "./visibility.js";
 
 const PAGE = 30;
 const EXPORT_MAX = 2_000_000; // karakter
@@ -196,7 +196,7 @@ export const reopenProject = (env, me, id) => setArchived(env, me, id, false);
 export async function closeQuestion(env, me, cardId) {
   const h = await env.DB.prepare(
     `SELECT h.id, h.project_id, h.from_owner, ${ANSWER} AS answer_id, ${CLOSED} AS closed FROM handoffs h
-     JOIN project_members m ON m.project_id = h.project_id AND m.name = ?1 WHERE h.id = ?2 AND h.kind = 'question'`
+     JOIN project_members m ON m.project_id = h.project_id AND m.name = ?1 WHERE h.id = ?2 AND ${ASKS}`
   )
     .bind(me, Number(cardId) || 0)
     .first();
@@ -301,9 +301,9 @@ export async function categorize(env, me, id, items) {
 // Pemanggil WAJIB membuang hasilnya kalau project ini tidak ada di myProjects.
 export async function overviewRows(env, me, id) {
   const sql = (s) => env.DB.prepare(s).bind(me, id);
-  const [questions, decisions, dn, documents, fn, last, categories, news, nn] = await env.DB.batch([
+  const [questions, decisions, dn, documents, fn, last, categories, news, nn, cards] = await env.DB.batch([
     // Yang paling lama menunggu dulu.
-    sql(`SELECT h.id, h.title, h.from_owner, h.created_at, h.category, ${UNREAD} AS fresh FROM handoffs h WHERE h.project_id = ?2 AND ${OPEN_QUESTION} ORDER BY h.id LIMIT 50`),
+    sql(`SELECT h.id, h.title, h.open_questions, h.from_owner, h.created_at, h.category, ${UNREAD} AS fresh FROM handoffs h WHERE h.project_id = ?2 AND ${OPEN_QUESTION} ORDER BY h.id LIMIT 50`),
     sql(`SELECT h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.created_at, h.title AS card_title, h.category, ${UNREAD} AS fresh, ${ASKED} FROM ${DECISIONS} AND dr.by_card IS NULL ORDER BY h.id DESC, d.key LIMIT 40`),
     sql(`SELECT count(*) AS n FROM ${DECISIONS} AND dr.by_card IS NULL`),
     sql(`SELECT h.id, h.title, h.from_owner, h.created_at, h.files, h.category, 0 AS quarantined, ${UNREAD} AS fresh FROM handoffs h WHERE h.project_id = ?2 AND ${FILED} AND NOT ${QUARANTINED} ORDER BY h.id DESC LIMIT 6`),
@@ -314,6 +314,10 @@ export async function overviewRows(env, me, id) {
     sql(`SELECT h.id, h.kind, CASE WHEN ${QUARANTINED} THEN '${HELD}' ELSE h.title END AS title, h.from_owner, h.created_at, h.files, h.decisions, length(coalesce(h.detail, '')) AS dlen, ${QUARANTINED} AS quarantined, ${ASKED}
          FROM handoffs h LEFT JOIN handoffs q ON q.id = h.reply_to AND ${readable("q")} WHERE h.project_id = ?2 AND ${UNREAD} ORDER BY h.id DESC LIMIT 10`),
     sql(`SELECT count(*) AS n FROM handoffs h WHERE h.project_id = ?2 AND ${UNREAD}`),
+    // Bahan gambar di ringkasan: isi tiap topik dan urutan kiriman.
+    sql(`SELECT h.id, h.kind, h.title, h.from_owner, h.reply_to, h.created_at, h.category, h.files, length(coalesce(h.detail, '')) AS dlen, h.open_questions IS NOT NULL AS asks, ${OPEN_QUESTION} AS pending, ${FILED} AS filed,
+         coalesce(json_array_length(h.decisions), 0) - (SELECT count(*) FROM decision_replacements r WHERE r.card_id = h.id) AS decided, h.decisions IS NOT NULL AS decisions
+         FROM handoffs h WHERE h.project_id = ?2 AND NOT ${QUARANTINED} ORDER BY h.id DESC LIMIT 300`),
   ]);
   return {
     questions: questions.results,
@@ -325,6 +329,7 @@ export async function overviewRows(env, me, id) {
     categories: categories.results,
     news: news.results,
     news_count: nn.results[0].n,
+    cards: cards.results,
   };
 }
 
@@ -350,7 +355,7 @@ export function briefText(me, p, o) {
   const body = [
     `Judul: ${p.title}`,
     ...(o.categories.length ? [`Kategori: ${o.categories.map((c) => `${oneLine(c.name)} (${c.n})`).join(", ")}`] : []),
-    section("Pertanyaan belum dijawab", o.questions.map((q) => `#${q.id} ${q.from_owner}, ${ago(q.created_at)}${cat(q)}: ${oneLine(q.title)}`), p.question_count, "tidak ada"),
+    section("Pertanyaan belum dijawab", o.questions.map((q) => `#${q.id} ${q.from_owner}, ${ago(q.created_at)}${cat(q)}: ${oneLine(q.title)}${q.open_questions ? ` (berisi ${parseJson(q.open_questions, []).length} pertanyaan, buka kartunya)` : ""}`), p.question_count, "tidak ada"),
     section("Keputusan yang berlaku", o.decisions.map((d) => `#${d.card_id} index ${d.index}, ${day(d)}${cat(d)}${d.asked_id ? `, menjawab #${d.asked_id}` : ""}: ${oneLine(d.text)}`), o.decision_count, "belum ada"),
     section(
       "Dokumen terbaru",
@@ -406,10 +411,10 @@ const ARCHIVE = {
   decisions: `SELECT h.id * 100 + 99 - d.key AS key, ${UNREAD} AS fresh, h.id AS card_id, d.key AS "index", d.value AS text, h.from_owner, h.from_owner AS who, h.created_at, h.title AS card_title, h.category, ${ASKED},
       rep.id AS rep_id, rep.from_owner AS rep_from, rep.created_at AS rep_at, CASE WHEN rep.id IS NULL THEN 'active' ELSE 'replaced' END AS status
     FROM ${DECISIONS} AND ${has("d.value", "h.title", "h.from_owner", "q.title")}`,
-  questions: `SELECT q.id AS key, q.self_fresh OR (a.id IS NOT NULL AND ${freshOf("a")}) AS fresh, q.self_fresh, a.id IS NOT NULL AND ${freshOf("a")} AS answer_fresh, q.id, q.title, q.from_owner, q.from_owner AS who, q.created_at, q.category, CASE WHEN q.answer_id IS NOT NULL THEN 'answered' WHEN q.closed THEN 'closed' ELSE 'open' END AS status,
+  questions: `SELECT q.id AS key, q.self_fresh OR (a.id IS NOT NULL AND ${freshOf("a")}) AS fresh, q.self_fresh, a.id IS NOT NULL AND ${freshOf("a")} AS answer_fresh, q.id, q.title, q.open_questions, q.from_owner, q.from_owner AS who, q.created_at, q.category, CASE WHEN q.answer_id IS NOT NULL THEN 'answered' WHEN q.closed THEN 'closed' ELSE 'open' END AS status,
       q.answer_id, a.from_owner AS answered_by, a.title AS answer_title, coalesce(json_array_length(a.decisions), 0) AS answer_decisions
-    FROM (SELECT h.*, ${UNREAD} AS self_fresh, ${ANSWER} AS answer_id, ${CLOSED} AS closed FROM handoffs h WHERE h.project_id = ?2 AND h.kind = 'question' AND NOT ${QUARANTINED}) q
-    LEFT JOIN handoffs a ON a.id = q.answer_id WHERE ${has("q.title", "q.from_owner", "q.detail", "a.title")}`,
+    FROM (SELECT h.*, ${UNREAD} AS self_fresh, ${ANSWER} AS answer_id, ${CLOSED} AS closed FROM handoffs h WHERE h.project_id = ?2 AND ${ASKS} AND NOT ${QUARANTINED}) q
+    LEFT JOIN handoffs a ON a.id = q.answer_id WHERE ${has("q.title", "q.from_owner", "q.detail", "q.open_questions", "a.title")}`,
   activity: `SELECT * FROM (
       SELECT ${cursor("e.ts", "e.id", 0)} AS key, 0 AS fresh, e.ts AS at, e.actor, e.actor AS who, e.action, e.target, e.card_id, CASE WHEN h.id IS NULL THEN NULL WHEN ${QUARANTINED} THEN '${HELD}' ELSE h.title END AS card_title, 'event' AS status, NULL AS category
       FROM project_events e LEFT JOIN handoffs h ON h.id = e.card_id WHERE e.project_id = ?2

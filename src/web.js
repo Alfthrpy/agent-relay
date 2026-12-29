@@ -158,7 +158,7 @@ export function app(me, title, { data, current = "", main, focus = "main", statu
 const personForm = (action, name, label, cls = "quiet") =>
   `<form method="post" action="/app/people"><input type="hidden" name="name" value="${esc(name)}"><button name="do" value="${action}" class="${cls}">${label}</button></form>`;
 // Tanpa back, tombol kembali hanya ada di HP dan menuju daftar.
-export const bar = (title, right = "", back = "", cls = "", img = I.back) => `<header class="bar${cls && ` ${cls}`}"><a class="back${back ? " show" : ""}" href="${back || "/app?list"}" aria-label="${img === I.menu ? "Menu" : "Kembali"}">${img}</a>${title}<span class="acts">${right}</span></header>`;
+export const bar = (title, right = "", back = "", cls = "", img = I.back) => `<header class="bar${cls && ` ${cls}`}"><a class="back${back ? " show" : ""}${img === I.menu ? " menu" : ""}" href="${back || "/app?list"}" aria-label="${img === I.menu ? "Menu" : "Kembali"}">${img}</a>${title}<span class="acts">${right}</span></header>`;
 
 // ---------- keamanan form ----------
 
@@ -306,7 +306,7 @@ export function composePage(me, data, to, { values = {}, error } = {}) {
     data,
     current: to.current,
     status: error ? 400 : 200,
-    main: `${bar(`<h1>${title}</h1>`, "", to.back)}<div class="scroll"><form method="post" action="/app/send" id="send" class="col" data-url="${esc(to.url)}"><input type="hidden" name="${to.field}" value="${esc(to.value)}">${values.project ? `<input type="hidden" name="project" value="${esc(values.project)}">` : ""}
+    main: `${bar(`<h1>${title}</h1>`, "", to.back)}<div class="scroll"><form method="post" action="/app/send" id="send" data-done class="col" data-url="${esc(to.url)}"><input type="hidden" name="${to.field}" value="${esc(to.value)}">${values.project ? `<input type="hidden" name="project" value="${esc(values.project)}">` : ""}
 ${notes(error)}<p class="dest">Ke <strong>${to.label}</strong></p>${about}${pick}
 <div class="box"><ul id="files" hidden></ul><textarea id="text" name="text" rows="8" required aria-label="Isi kiriman" placeholder="${hint}">${esc(values.text)}</textarea>
 <div class="tools"><label class="filebtn" hidden>${I.file}Pilih file .md<input type="file" id="file" multiple accept=".md,.markdown,.txt,text/plain,text/markdown"></label><span id="count" aria-live="polite" data-max="${LIMITS.detail}"></span></div></div>
@@ -361,11 +361,11 @@ async function threadPage(env, me, to, { sent, data, q } = {}) {
 
 // ---------- beranda ----------
 
-async function homePage(env, me, q) {
+async function homePage(env, me, q, zone) {
   const t = q.get("t");
   const p = q.get("p");
   const loading = chats(env, me);
-  if (p != null) return q.get("v") === "kiriman" ? sendPage(env, me, pid(p), { data: loading }) : homeProject(env, me, pid(p), { data: loading });
+  if (p != null) return q.get("v") === "kiriman" ? sendPage(env, me, pid(p), { data: loading }) : homeProject(env, me, pid(p), { data: loading, zone });
   if (t != null) {
     const to = t === "*" || NAME_RE.test(t) ? t : "";
     return q.get("v") === "kirim" ? writePage(env, me, to, { data: loading }) : threadPage(env, me, to, { data: loading, q });
@@ -519,7 +519,7 @@ async function cardPage(env, me, id, peek) {
       data,
       current: to,
       main: `${head("")}<div class="scroll"><article class="card"><div class="held-box"><h1>Kiriman ini ditahan</h1><p><strong>Alasannya: ${esc(h.flags)}.</strong> Isi seperti ini bisa dipakai untuk mengelabui AI, jadi AI-mu belum bisa membacanya. Baca dulu, dan kalau ragu tanya ${name} langsung.</p>
-<form method="post" action="/app/card" class="btns"><input type="hidden" name="id" value="${h.id}"><button name="do" value="read">Tetap tahan</button><button name="do" value="release" class="quiet">Aman, izinkan AI membaca</button></form></div>
+<form method="post" action="/app/card" data-done class="btns"><input type="hidden" name="id" value="${h.id}"><button name="do" value="read">Tetap tahan</button><button name="do" value="release" class="quiet">Aman, izinkan AI membaca</button></form></div>
 <h2 class="t">${esc(oneLine(h.title))}</h2>${cardBody(h, true).html}</article></div>`,
     });
   }
@@ -699,10 +699,10 @@ async function decisionRef(env, me, ref) {
   return text ? { ref, card: h.id, index: Number(m[2]), text, project_id: h.project_id, category: h.category } : null;
 }
 
-async function sentPage(env, me, id) {
+async function sentPage(env, me, id, zone) {
   const h = Number.isSafeInteger(id) ? await loadCard(env, me, id) : null;
   if (!h || h.from_owner !== me) return redirect("/app");
-  if (h.project_id) return homeProject(env, me, h.project_id, { sent: h });
+  if (h.project_id) return homeProject(env, me, h.project_id, { sent: h, zone });
   return threadPage(env, me, h.to_owner || "*", { sent: h });
 }
 
@@ -912,12 +912,13 @@ export async function handleWeb(request, env, ctx) {
     if (path === "/") return redirect(auth ? "/app" : "/login");
     if (path === "/app" || path.startsWith("/app/")) {
       if (!auth) return isPost ? loginPage("/app", "Sesi habis. Masuk lagi.", 401) : redirect("/login");
-      await limited(env.RL_USER, `web:${auth.owner}`);
+      // Yang diambil lebih dulu punya jatah sendiri, supaya tidak pernah menghabiskan jatah klik sungguhan.
+      await limited(env.RL_USER, `${request.headers.has("x-relay-peek") ? "peek" : "web"}:${auth.owner}`);
       if (isPost) return await post(request, env, ctx, path, auth);
-      if (path === "/app") return await homePage(env, auth.owner, url.searchParams);
+      if (path === "/app") return await homePage(env, auth.owner, url.searchParams, request.cf?.timezone);
       if (path === "/app/card") return await cardPage(env, auth.owner, Number(url.searchParams.get("id")), request.headers.has("x-relay-peek"));
       if (path === "/app/file") return await filePage(env, auth.owner, Number(url.searchParams.get("id")));
-      if (path === "/app/sent") return await sentPage(env, auth.owner, Number(url.searchParams.get("id")));
+      if (path === "/app/sent") return await sentPage(env, auth.owner, Number(url.searchParams.get("id")), request.cf?.timezone);
       if (path === "/app/send") return await sendFor(env, auth.owner, url.searchParams);
       if (path === "/app/people") return await peoplePage(env, auth.owner);
       if (path === "/app/project/new") return await newPage(env, auth.owner);

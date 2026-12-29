@@ -411,6 +411,24 @@ const steps = ["created", "member_added", "member_added", "member_removed", "arc
 ok("riwayat lengkap dan tanpa entri dobel", ev.map((e) => e.action).join() === steps.join() && ev[8].target === cn && ev[10].target === en, ev.map((e) => e.action));
 ok("project tanpa anggota diarsipkan", Boolean((await env.DB.prepare("SELECT archived_at FROM projects WHERE id = ?").bind(G).first()).archived_at));
 
+// --- kiriman berisi daftar pertanyaan ikut menunggu jawaban ---
+await post("/api/connect", D, { name: en });
+await post("/api/accept", E, { name: dn });
+r = await post("/api/projects/create", D, { title: "Tanya Jawab", members: [en] });
+const W = r.json.id;
+const waits = async () => (await groups(D)).find((q) => q.id === W).question_count;
+const w1 = idOf(await tool(D, "handoff_post", { project: "tanya-jawab", title: "Belum jelas", summary: "x", open_questions: ["Pakai apa?", "Kapan?"] }));
+const w2 = idOf(await tool(E, "handoff_post", { project: "tanya-jawab", title: "Juga belum jelas", summary: "x", open_questions: ["Siapa?"] }));
+await tool(E, "handoff_post", { project: "tanya-jawab", title: "Biasa saja", summary: "x" });
+ok("daftar pertanyaan dihitung menunggu", (await waits()) === 2, await waits());
+ok("brief menyebut jumlah pertanyaannya", /Belum jelas \(berisi 2 pertanyaan/.test((await tool(E, "project_brief", { project: "tanya-jawab" })).text));
+await tool(E, "handoff_post", { reply_to: w1, title: "Dijawab", summary: "x" });
+ok("dibalas orang lain: tidak menunggu lagi", (await waits()) === 1);
+await projects.closeQuestion(env, dn, w2);
+ok("ditandai terjawab oleh pemilik: tidak menunggu lagi", (await waits()) === 0);
+await post("/api/projects/leave", E, { id: W });
+await post("/api/projects/leave", D, { id: W });
+
 await proxy.dispose();
 for (const [tk, n] of [[D, dn], [E, en]]) await post("/api/delete-account", tk, { confirm: n });
 console.log(`${pass} lolos, ${fail} gagal`);

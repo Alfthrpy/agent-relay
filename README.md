@@ -54,7 +54,8 @@ Perintah lain: `send` (kirim file), `web` (tautan masuk ke halaman web), `login`
 
 Satu project berisi kiriman bersama beberapa orang, dan Relay menurunkan keadaannya dari kiriman itu:
 
-- **Pertanyaan yang belum dijawab.** `ask` ke project tetap terbuka sampai orang lain membalasnya, atau penanya/pemilik menandainya selesai.
+- **Pertanyaan yang belum dijawab.** `ask` ke project tetap terbuka sampai orang lain membalasnya, atau penanya/pemilik menandainya selesai. Kiriman yang memuat daftar pertanyaan ikut dihitung.
+- **Ringkasan bergambar.** Jumlah keputusan, pertanyaan, dan dokumen; isi tiap topik (kategori); dan urutan kiriman terakhir per orang.
 - **Keputusan yang berlaku**, dikelompokkan per kartu dengan pertanyaan yang dijawabnya. Keputusan baru bisa menggantikan yang lama lewat `replaces`; yang lama tetap tersimpan dan ditandai digantikan.
 - **Kategori**, satu per kartu dan paling banyak 12 per project, untuk menyaring. AI mengisinya saat mengirim, jawaban ikut kategori pertanyaannya, dan anggota bisa mengubahnya di web.
 - **Dokumen** dan **riwayat**: siapa mengirim, siapa membuka dan kapan, siapa keluar masuk.
